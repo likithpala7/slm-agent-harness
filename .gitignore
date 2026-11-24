@@ -1,0 +1,13 @@
+.DS_Store
+.build/
+DerivedData/
+build/
+.swiftpm/
+xcuserdata/
+*.xcodeproj
+.venv/
+__pycache__/
+models/
+*.gputrace
+*.trace
+.env

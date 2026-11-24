@@ -1,0 +1,4 @@
+# Dev-only reference implementation for golden tests. Not used at runtime.
+# mlx matches the MLX core wrapped by mlx-swift 0.33.0.
+mlx==0.32.4
+mlx-lm==0.32.2

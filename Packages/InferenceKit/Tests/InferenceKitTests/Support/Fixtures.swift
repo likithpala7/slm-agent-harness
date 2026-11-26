@@ -1,0 +1,52 @@
+import Foundation
+
+/// Paths and golden data shared by the model tests.
+///
+/// Tests that need weights are skipped, not failed, when `models/` is absent:
+/// run `make models` (and `make fixtures` after changing the oracle).
+enum Repo {
+    static let root = URL(filePath: #filePath)
+        .deletingLastPathComponent()  // Support
+        .deletingLastPathComponent()  // InferenceKitTests
+        .deletingLastPathComponent()  // Tests
+        .deletingLastPathComponent()  // InferenceKit
+        .deletingLastPathComponent()  // Packages
+        .deletingLastPathComponent()
+
+    static func modelDir(_ name: String) -> URL { root.appending(path: "models/\(name)") }
+
+    static func hasModel(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: modelDir(name).appending(path: "config.json").path)
+    }
+}
+
+/// The models the golden tests run against, smallest first.
+let testModels = ["Qwen3-0.6B-4bit", "Qwen3-1.7B-4bit"]
+
+/// Mirrors the JSON written by `oracle/make_fixtures.py`.
+struct Golden: Decodable {
+    struct Meta: Decodable { let repo, revision, mlx: String }
+    struct TokenizerCase: Decodable { let text: String; let ids: [Int] }
+    struct TopK: Decodable { let ids: [Int]; let values: [Float] }
+    struct Forward: Decodable {
+        let first_position, last_position: TopK
+        let last_mean, last_std: Float
+    }
+    struct Greedy: Decodable { let tokens: [Int]; let top2_margins: [Float]; let text: String }
+    struct Prompt: Decodable {
+        let name: String
+        let ids: [Int]
+        let forward: Forward
+        let greedy: Greedy
+    }
+
+    let meta: Meta
+    let tokenizer: [TokenizerCase]
+    let prompts: [Prompt]
+
+    static func load(_ model: String) throws -> Golden {
+        let url = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/\(model).json")
+        return try JSONDecoder().decode(Golden.self, from: Data(contentsOf: url))
+    }
+}

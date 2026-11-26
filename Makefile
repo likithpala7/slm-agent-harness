@@ -8,7 +8,17 @@ DERIVED := $(ROOT)/build
 XCB     := DEVELOPER_DIR=$(XCODE) xcodebuild -quiet -jobs $(JOBS) \
            -derivedDataPath $(DERIVED) -destination 'platform=macOS,arch=arm64'
 
-.PHONY: build spike test test-agent test-inference
+PY := oracle/.venv/bin/python
+
+.PHONY: build spike test test-agent test-inference models fixtures
+
+models:
+	grep -v '^#' oracle/models.txt | while read repo rev dir; do \
+	  oracle/.venv/bin/hf download $$repo --revision $$rev --local-dir $$dir \
+	    --exclude README.md --exclude .gitattributes || exit 1; done
+
+fixtures:
+	$(PY) oracle/make_fixtures.py
 
 build:
 	cd Apps/harness && $(XCB) -scheme harness -configuration Release build

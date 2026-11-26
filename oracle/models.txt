@@ -1,0 +1,3 @@
+# repo revision local-dir   (read by `make models`; golden fixtures depend on these exact revisions)
+mlx-community/Qwen3-0.6B-4bit 73e3e38d981303bc594367cd910ea6eb48349da8 models/Qwen3-0.6B-4bit
+mlx-community/Qwen3-1.7B-4bit 3b1b1768f8f8cf8351c712464f906e86c2b8269e models/Qwen3-1.7B-4bit

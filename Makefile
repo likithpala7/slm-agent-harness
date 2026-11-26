@@ -5,8 +5,12 @@ JOBS  ?= 4
 
 ROOT    := $(CURDIR)
 DERIVED := $(ROOT)/build
+# MTL_FAST_MATH=NO matches MLX's own shader build (-fno-fast-math). Xcode's
+# default (fast math on) changes RoPE's sin/cos results, and the forward pass
+# then drifts from the Python oracle. See docs/decisions/0001-metal-fast-math.md.
 XCB     := DEVELOPER_DIR=$(XCODE) xcodebuild -quiet -jobs $(JOBS) \
-           -derivedDataPath $(DERIVED) -destination 'platform=macOS,arch=arm64'
+           -derivedDataPath $(DERIVED) -destination 'platform=macOS,arch=arm64' \
+           MTL_FAST_MATH=NO
 
 PY := oracle/.venv/bin/python
 
@@ -32,4 +36,4 @@ test-agent:
 	cd Packages/AgentKit && swift test
 
 test-inference:
-	cd Packages/InferenceKit && $(XCB) -scheme InferenceKit test
+	cd Packages/InferenceKit && $(XCB) -scheme InferenceKit -parallel-testing-enabled NO test

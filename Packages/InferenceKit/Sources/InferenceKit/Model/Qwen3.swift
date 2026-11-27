@@ -9,7 +9,7 @@ import MLX
 ///             out = h + mlp(norm(h))
 ///
 /// Shapes: B = batch, L = tokens in this call, H = hidden size, V = vocab.
-/// No KV cache yet: every call reprocesses the whole sequence (unit 3 adds it).
+/// With a cache, `tokens` holds only the new tokens; without one, the whole sequence.
 public struct Qwen3Model: @unchecked Sendable {
     public let config: ModelConfig
     public let weights: ModelWeights
@@ -26,14 +26,20 @@ public struct Qwen3Model: @unchecked Sendable {
 
     /// `tokens`: [B, L] integer IDs. Returns logits [B, L, V], one row per position:
     /// row `i` scores every possible token to come after position `i`.
-    public func callAsFunction(_ tokens: MLXArray) -> MLXArray {
+    ///
+    /// `cache`: one `KVCache` per layer, or nil to process `tokens` from scratch.
+    /// The cache is updated in place: afterwards it also holds these tokens.
+    public func callAsFunction(_ tokens: MLXArray, cache: [KVCache]? = nil) -> MLXArray {
+        precondition(cache == nil || cache!.count == weights.layers.count, "one cache per layer")
         var h = embed(tokens)  // [B, L, H]
 
-        // Causal: position i may attend to positions 0...i only. A single new
-        // token may attend to everything, so it needs no mask.
+        // Causal: new position i may attend to everything cached plus new
+        // positions 0...i. The kernel aligns the mask to the end of the keys, so
+        // the cached prefix is fully visible. A single new token may attend to
+        // everything, so it needs no mask.
         let mask: MLXFast.ScaledDotProductAttentionMaskMode = tokens.dim(1) > 1 ? .causal : .none
-        for layer in weights.layers {
-            h = h + attention(rmsNorm(h, layer.inputNorm), layer, mask)
+        for (i, layer) in weights.layers.enumerated() {
+            h = h + attention(rmsNorm(h, layer.inputNorm), layer, mask, cache: cache?[i])
             h = h + mlp(rmsNorm(h, layer.postAttentionNorm), layer)
         }
         h = rmsNorm(h, weights.finalNorm)
@@ -71,7 +77,8 @@ public struct Qwen3Model: @unchecked Sendable {
     }
 
     func attention(
-        _ x: MLXArray, _ l: LayerWeights, _ mask: MLXFast.ScaledDotProductAttentionMaskMode
+        _ x: MLXArray, _ l: LayerWeights, _ mask: MLXFast.ScaledDotProductAttentionMaskMode,
+        cache: KVCache? = nil
     ) -> MLXArray {
         let (B, L) = (x.dim(0), x.dim(1))
         let c = config
@@ -87,14 +94,19 @@ public struct Qwen3Model: @unchecked Sendable {
         k = rmsNorm(k, l.kNorm).transposed(0, 2, 1, 3)
 
         // Rotate q and k by an angle that grows with position, so q·k depends on
-        // the distance between tokens. Offset 0: these are positions 0..<L.
-        q = rope(q, offset: 0)
-        k = rope(k, offset: 0)
+        // the distance between tokens. New tokens start after the cached ones.
+        let offset = cache?.offset ?? 0
+        q = rope(q, offset: offset)
+        k = rope(k, offset: offset)
+
+        // Keys are cached after rotation: a stored key's position never changes.
+        var values = v.transposed(0, 2, 1, 3)
+        if let cache { (k, values) = cache.update(keys: k, values: values) }
 
         // softmax(q·kᵀ · scale + mask) · v. Each K/V head serves
         // `queriesPerKVHead` query heads (GQA); the kernel handles the sharing.
         let out = MLXFast.scaledDotProductAttention(
-            queries: q, keys: k, values: v.transposed(0, 2, 1, 3),
+            queries: q, keys: k, values: values,
             scale: attentionScale, mask: mask)
 
         // Back to [B, L, heads * headDim], then mix heads.

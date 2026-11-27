@@ -31,6 +31,9 @@ struct Golden: Decodable {
     struct Forward: Decodable {
         let first_position, last_position: TopK
         let last_mean, last_std: Float
+        /// Prefill all but the last token, then the last token alone.
+        let cached_last: TopK
+        let cached_last_mean: Float
     }
     struct Greedy: Decodable { let tokens: [Int]; let top2_margins: [Float]; let text: String }
     struct Prompt: Decodable {

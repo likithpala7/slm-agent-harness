@@ -12,6 +12,7 @@ from pathlib import Path
 import mlx.core as mx
 from mlx_lm import load
 from mlx_lm.generate import generate_step
+from mlx_lm.models.cache import make_prompt_cache
 from mlx_lm.sample_utils import make_sampler
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -107,7 +108,15 @@ def fixture_for(repo: str, rev: str, local_dir: str) -> dict:
             "last_std": mx.sqrt(mx.var(last.astype(mx.float32))).item(),
         }
 
-        # 2. mlx-lm's own greedy generation: tests the cache + generate loop.
+        # 2. The cache path: prefill all but the last token, then run the last
+        #    token alone against the cache, as generate_step's first step does.
+        cache = make_prompt_cache(model)
+        model(prompt[None, :-1], cache=cache)
+        step = model(prompt[None, -1:], cache=cache)[0, -1]
+        forward["cached_last"] = top_k(step, TOP_K)
+        forward["cached_last_mean"] = step.astype(mx.float32).mean().item()
+
+        # 3. mlx-lm's own greedy generation: tests the cache + generate loop.
         tokens, margins = [], []
         sampler = make_sampler(temp=0.0)
         for (token, logprobs), _ in zip(

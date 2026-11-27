@@ -41,4 +41,8 @@ Predict first, then run.
 3. Pass `verbose: true` to the kernel call and find the generated function signature. Where did `x`'s type come from?
 
 ## Pinned versions
-Xcode 26.6 (17F113), Metal Toolchain 17F109, mlx-swift 0.33.0 (MLX 0.32.4). Oracle: mlx 0.32.4, mlx-lm 0.32.2.
+Xcode 27.2 (27B52), Metal Toolchain 27B47, mlx-swift 0.33.0 (MLX 0.32.4). Oracle: mlx 0.32.4, mlx-lm 0.32.2.
+
+Originally built on Xcode 26.6 (17F113) with Metal Toolchain 17F109. Xcode auto-updated to 27.2 on 2026-11-27;
+every golden test still matched exactly after the update. An Xcode update needs the license accepted again
+and a new Metal Toolchain download (see README).

@@ -44,8 +44,10 @@ public final class KVCache {
                 MLXArray.zeros([a.dim(0), a.dim(1), blocks * Self.step, a.dim(3)], dtype: a.dtype)
             }
             if var k = keys, var v = values {
-                // After a trim, positions past `previous` are stale: drop them
-                // before growing so they can't reappear.
+                // Drop the unused tail before growing, so it isn't carried
+                // into the bigger buffer. This only saves memory: positions
+                // past `previous` are never read, because every read is the
+                // view `..<offset` and every position in it is written first.
                 if previous % Self.step != 0 {
                     k = k[.ellipsis, ..<previous, 0...]
                     v = v[.ellipsis, ..<previous, 0...]

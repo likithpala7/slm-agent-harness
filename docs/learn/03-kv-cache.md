@@ -63,7 +63,8 @@ That's why the performance track has KV quantization and why the brief limits te
 ## Exercises
 1. Change `rope(q, offset: offset)` to `rope(q, offset: 0)` (keys unchanged). Which tests fail, and does the
    model still produce plausible text? (Think about what relative positions it would compute.)
-2. Comment out the `previous % Self.step != 0` block in `update`. Does any test catch it? Write the scenario
-   where stale keys would leak if it were missing. (Hint: trim, then grow.)
+2. Comment out the `previous % Self.step != 0` block in `update`. Does any test catch it? Trace trim-then-grow
+   (prefill 250, trim 10, add 20) and decide whether stale keys can ever be read. (An earlier version of this
+   exercise and the code comment claimed the block prevents leaks. It doesn't: it only saves memory.)
 3. With a 1.7B at 8K context, how large is the K/V block for *one* layer? Why does concatenation (copying)
    get more expensive as the context grows?

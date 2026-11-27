@@ -13,7 +13,36 @@ import mlx.core as mx
 from mlx_lm import load
 from mlx_lm.generate import generate_step
 from mlx_lm.models.cache import make_prompt_cache
-from mlx_lm.sample_utils import make_sampler
+from mlx_lm.sample_utils import apply_top_p, make_sampler
+
+# Seeded sampling. The harness owns its randomness (one key per request, split
+# once per step) instead of mlx-lm's global RNG, so the oracle does the same.
+SAMPLE = {"temp": 0.7, "top_p": 0.9, "seed": 7, "tokens": 32, "prompts": ["short", "code"]}
+CHUNKED = {"prefill_step_size": 256, "prompts": ["long"]}
+
+
+def keyed_sampler(temp: float, top_p: float, seed: int):
+    key = mx.random.key(seed)
+
+    def sample(logprobs):
+        nonlocal key
+        key, sub = mx.random.split(key)
+        return mx.random.categorical(apply_top_p(logprobs, top_p) * (1.0 / temp), key=sub)
+
+    return sample
+
+
+def run(model, prompt, sampler, n, eos, **kw):
+    """generate_step, collecting tokens and top-2 margins until n tokens or eos."""
+    tokens, margins = [], []
+    for (token, logprobs), _ in zip(generate_step(prompt, model, sampler=sampler, **kw), range(n)):
+        token = int(token)
+        top2 = mx.sort(logprobs.astype(mx.float32))[-2:].tolist()
+        tokens.append(token)
+        margins.append(top2[1] - top2[0])  # small margin = near-tie, may flip
+        if token in eos:
+            break
+    return tokens, margins
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "Packages/InferenceKit/Tests/InferenceKitTests/Fixtures"
@@ -117,24 +146,30 @@ def fixture_for(repo: str, rev: str, local_dir: str) -> dict:
         forward["cached_last_mean"] = step.astype(mx.float32).mean().item()
 
         # 3. mlx-lm's own greedy generation: tests the cache + generate loop.
-        tokens, margins = [], []
-        sampler = make_sampler(temp=0.0)
-        for (token, logprobs), _ in zip(
-            generate_step(prompt, model, sampler=sampler), range(GREEDY_TOKENS)
-        ):
-            token = int(token)
-            top2 = mx.sort(logprobs.astype(mx.float32))[-2:].tolist()
-            tokens.append(token)
-            margins.append(top2[1] - top2[0])  # small margin = near-tie, may flip
-            if token in tok.eos_token_ids:
-                break
-
-        out["prompts"].append({
+        eos = tok.eos_token_ids
+        tokens, margins = run(model, prompt, make_sampler(temp=0.0), GREEDY_TOKENS, eos)
+        entry = {
             "name": name,
             "ids": ids,
             "forward": forward,
             "greedy": {"tokens": tokens, "top2_margins": margins, "text": tok.decode(tokens)},
-        })
+        }
+
+        # 4. Prompt prefilled in several chunks instead of one.
+        if name in CHUNKED["prompts"]:
+            step = CHUNKED["prefill_step_size"]
+            t, _ = run(model, prompt, make_sampler(temp=0.0), GREEDY_TOKENS, eos,
+                       prefill_step_size=step)
+            entry["greedy_chunked"] = {"prefill_step_size": step, "tokens": t}
+
+        # 5. Seeded temperature + top-p sampling.
+        if name in SAMPLE["prompts"]:
+            s = SAMPLE
+            t, _ = run(model, prompt, keyed_sampler(s["temp"], s["top_p"], s["seed"]),
+                       s["tokens"], eos)
+            entry["sampled"] = {k: s[k] for k in ("temp", "top_p", "seed")} | {"tokens": t}
+
+        out["prompts"].append(entry)
         print(f"  {name}: {len(ids)} prompt tokens, {len(tokens)} generated, "
               f"min margin {min(margins):.3f}")
 

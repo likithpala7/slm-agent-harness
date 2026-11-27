@@ -31,6 +31,9 @@ public final class KVCache {
     /// Bytes allocated for K and V.
     public var byteCount: Int { (keys?.nbytes ?? 0) + (values?.nbytes ?? 0) }
 
+    /// The stored buffers, e.g. to evaluate them after a prefill.
+    var stored: [MLXArray] { [keys, values].compactMap { $0 } }
+
     /// Appends `newKeys` / `newValues` ([B, kvHeads, L, headDim]) and returns
     /// every position stored so far, including the new ones.
     func update(keys newKeys: MLXArray, values newValues: MLXArray) -> (MLXArray, MLXArray) {

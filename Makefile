@@ -14,7 +14,7 @@ XCB     := DEVELOPER_DIR=$(XCODE) xcodebuild -quiet -jobs $(JOBS) \
 
 PY := oracle/.venv/bin/python
 
-.PHONY: build spike test test-agent test-inference models fixtures
+.PHONY: build spike generate test test-agent test-inference models fixtures
 
 models:
 	grep -v '^#' oracle/models.txt | while read repo rev dir; do \
@@ -27,13 +27,21 @@ fixtures:
 build:
 	cd Apps/harness && $(XCB) -scheme harness -configuration Release build
 
+HARNESS := $(DERIVED)/Build/Products/Release/harness
+
 spike: build
-	$(DERIVED)/Build/Products/Release/harness
+	$(HARNESS) spike
+
+# make generate PROMPT="Why is the sky blue?"   (add ARGS="--temp 0.7" etc.)
+generate: build
+	$(HARNESS) generate "$(PROMPT)" $(ARGS)
 
 test: test-agent test-inference
 
+# Plain SwiftPM (no Metal needed), but with Xcode's toolchain: the Command Line
+# Tools' copy of Swift 6.4.2 can't find the Swift Testing macro plug-in here.
 test-agent:
-	cd Packages/AgentKit && swift test
+	cd Packages/AgentKit && DEVELOPER_DIR=$(XCODE) swift test
 
 test-inference:
 	cd Packages/InferenceKit && $(XCB) -scheme InferenceKit -parallel-testing-enabled NO test

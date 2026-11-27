@@ -36,11 +36,15 @@ struct Golden: Decodable {
         let cached_last_mean: Float
     }
     struct Greedy: Decodable { let tokens: [Int]; let top2_margins: [Float]; let text: String }
+    struct Chunked: Decodable { let prefill_step_size: Int; let tokens: [Int] }
+    struct Sampled: Decodable { let temp, top_p: Float; let seed: UInt64; let tokens: [Int] }
     struct Prompt: Decodable {
         let name: String
         let ids: [Int]
         let forward: Forward
         let greedy: Greedy
+        let greedy_chunked: Chunked?
+        let sampled: Sampled?
     }
 
     let meta: Meta

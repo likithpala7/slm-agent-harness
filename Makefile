@@ -23,6 +23,7 @@ models:
 
 fixtures:
 	$(PY) oracle/make_fixtures.py
+	$(PY) oracle/make_chat_fixtures.py
 
 build:
 	cd Apps/harness && $(XCB) -scheme harness -configuration Release build

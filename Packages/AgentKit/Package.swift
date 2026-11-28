@@ -9,6 +9,6 @@ let package = Package(
     products: [.library(name: "AgentKit", targets: ["AgentKit"])],
     targets: [
         .target(name: "AgentKit"),
-        .testTarget(name: "AgentKitTests", dependencies: ["AgentKit"]),
+        .testTarget(name: "AgentKitTests", dependencies: ["AgentKit"], exclude: ["Fixtures"]),  // read by path
     ]
 )

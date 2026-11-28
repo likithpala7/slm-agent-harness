@@ -2,3 +2,7 @@
 # mlx matches the MLX core wrapped by mlx-swift 0.33.0.
 mlx==0.32.4
 mlx-lm==0.32.2
+# The chat template is rendered by transformers + Jinja2 (pulled in by mlx-lm);
+# pinned because the fixtures depend on their exact output.
+transformers==5.24.0
+Jinja2==3.1.6

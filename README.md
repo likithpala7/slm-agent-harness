@@ -4,7 +4,8 @@ A Mac-native agent harness written from scratch in Swift. See `PROJECT_BRIEF.md`
 `docs/learn/` for walkthroughs.
 
 **Status:** M1 in progress (agent loop). Done: M0 (a hand-written Qwen3 that matches the Python oracle
-exactly), M1 units 1–3 (JSON, transcript and prompt renderer, tool-call parsing and repair). Next: tools and the confirmation policy.
+exactly), M1 units 1–4 (JSON, transcript and prompt renderer, tool-call parsing and repair, tools and the approval policy).
+Next: backends.
 
 ```
 make build

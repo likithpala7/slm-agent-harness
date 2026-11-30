@@ -4,6 +4,9 @@
 public enum Repair: String, Sendable, CaseIterable, Codable {
     /// `<tool_call>` with no `</tool_call>` (stopped early, or forgot it).
     case unclosedTag = "unclosed_tag"
+    /// `{...}</tool_call>` with no `<tool_call>` before it. Seen from the 1.7B
+    /// after a few tool rounds: it skipped the opening tag and its newline.
+    case missingOpenTag = "missing_open_tag"
     /// A bare JSON call with no `<tool_call>` tags at all.
     case untaggedCall = "untagged_call"
     case codeFence = "code_fence"
@@ -21,7 +24,7 @@ public enum Repair: String, Sendable, CaseIterable, Codable {
 
 /// Why a call couldn't be used, worded for the model: this text is what it
 /// sees in the tool result, so it can write the call again.
-public struct ToolCallError: Error, Equatable, Sendable {
+public struct ToolCallError: Error, Equatable, Sendable, Codable {
     public enum Kind: String, Sendable, Codable {
         case malformedJSON = "malformed_json"
         case badShape = "bad_shape"
@@ -109,7 +112,20 @@ public enum ToolCallParser {
         // 2. Tool-call blocks; everything else is content.
         var content = ""
         var calls: [CallAttempt] = []
-        while let open = rest.firstRange(of: "<tool_call>") {
+        while true {
+            let open = rest.firstRange(of: "<tool_call>")
+            // A closing tag before any opening one: the model began the JSON
+            // without "<tool_call>". Only taken if what precedes it is JSON-like.
+            if let close = rest.firstRange(of: "</tool_call>"), open == nil || close.lowerBound < open!.lowerBound {
+                let before = rest[..<close.lowerBound]
+                if let brace = before.firstIndex(of: "{"), before[..<brace].allSatisfy(\.isWhitespace) || content.isEmpty {
+                    content += before[..<brace]
+                    calls.append(parseCall(String(before[brace...]), tools: tools, initialRepairs: [.missingOpenTag]))
+                    rest = rest[close.upperBound...]
+                    continue
+                }
+            }
+            guard let open else { break }
             content += rest[..<open.lowerBound]
             let after = rest[open.upperBound...]
             if let close = after.firstRange(of: "</tool_call>") {

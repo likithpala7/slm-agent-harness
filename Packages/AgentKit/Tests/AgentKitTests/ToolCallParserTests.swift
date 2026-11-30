@@ -127,6 +127,20 @@ struct ToolCallParserTests {
         #expect(c.call != nil)
     }
 
+    /// Real 1.7B output (gate run, step 4): the opening tag and its newline are missing.
+    @Test func missingOpeningTagIsRepaired() throws {
+        let c = try onlyCall("{\"name\": \"read_file\", \"arguments\": {\"path\": \"src\"}}\n</tool_call>")
+        #expect(c.repairs == [.missingOpenTag])
+        #expect(c.call == ToolCall(name: "read_file", arguments: ["path": "src"]))
+        // Followed by a normal call: both found.
+        let out = parse("{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"}}\n</tool_call>\n"
+            + "<tool_call>\n{\"name\": \"read_file\", \"arguments\": {\"path\": \"b\"}}\n</tool_call>")
+        #expect(out.calls.map { $0.call?.arguments["path"] } == ["a", "b"])
+        #expect(out.calls.map(\.repairs) == [[.missingOpenTag], []])
+        // Prose that merely mentions the tag is not a call.
+        #expect(parse("Calls end with </tool_call> in this format.").calls.isEmpty)
+    }
+
     @Test func untaggedCallIsTaken() {
         for raw in ["{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"}}",
                     "```json\n{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"}}\n```"] {

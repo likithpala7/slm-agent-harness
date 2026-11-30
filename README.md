@@ -4,13 +4,15 @@ A Mac-native agent harness written from scratch in Swift. See `PROJECT_BRIEF.md`
 `docs/learn/` for walkthroughs.
 
 **Status:** M1 in progress (agent loop). Done: M0 (a hand-written Qwen3 that matches the Python oracle
-exactly), M1 units 1–5 (JSON, transcript and prompt renderer, tool-call parsing and repair, tools and the approval policy,
-backends). Next: the agent loop and `harness run`.
+exactly), M1 units 1–6 (JSON, renderer, tool-call repair, tools and approval policy, backends, the agent loop and
+`harness run`). **M1 gate not yet passed:** the harness works end to end, but Qwen3-1.7B doesn't complete the gate
+task; see `docs/learn/10-agent-loop.md`.
 
 ```
 make build
 ./build/Build/Products/Release/harness generate "In two sentences, why is the sky blue?"
 ./build/Build/Products/Release/harness generate --help
+./build/Build/Products/Release/harness run --workspace /path/to/folder "What does notes.txt say?"
 ```
 
 Always build through `make`: it sets `MTL_FAST_MATH=NO`, without which results drift from the oracle

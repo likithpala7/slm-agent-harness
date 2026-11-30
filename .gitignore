@@ -11,3 +11,6 @@ models/
 *.gputrace
 *.trace
 .env
+
+# Agent run traces (harness run)
+traces/

@@ -36,7 +36,7 @@ public struct WriteFile: Tool {
             detail = LineDiff.unified(old: "", new: content, path: relative)
         }
 
-        let request = ApprovalRequest(tool: schema.name, title: title, detail: detail.truncatedMiddle(to: maxDiffCharacters))
+        let request = ApprovalRequest(tool: schema.name, subject: relative, title: title, detail: detail.truncatedMiddle(to: maxDiffCharacters))
         let approvedOld = snapshot
         return PreparedAction(approval: request) { () throws(ToolError) -> String in
             // Approval can take minutes. Write only if the path and the file are

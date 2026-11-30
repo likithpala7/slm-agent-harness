@@ -161,7 +161,7 @@ struct WriteFileTests {
         #expect(t.read("hello.py")!.contains("hello"))
 
         let request = try #require(await approver.requests.first)
-        #expect(request.title == "Write hello.py (changes an existing file)")
+        #expect(request.title == "Write hello.py (changes an existing file)" && request.subject == "hello.py")
         // The blank line's context marker is a single space, as in `diff -u`.
         #expect(request.detail == "--- a/hello.py\n+++ b/hello.py\n@@ -1,4 +1,4 @@\n def main():\n"
             + "-    print(\"helo\")\n+    print(\"hello\")\n \n main()\n")
@@ -238,7 +238,9 @@ struct RunShellTests {
         let t = try TempWorkspace()
         let (r, asked) = await shell(t, "pwd; echo err >&2; exit 3")
         #expect(r == ToolResult(status: .ok, content: "exit code 3\n\(t.workspace.root)\nerr\n"))
-        #expect(asked == [ApprovalRequest(tool: "run_shell", title: "Run a shell command (timeout 60 s)", detail: "pwd; echo err >&2; exit 3")])
+        #expect(asked == [ApprovalRequest(
+            tool: "run_shell", subject: "pwd; echo err >&2; exit 3", title: "Run a shell command (timeout 60 s)",
+            detail: "pwd; echo err >&2; exit 3")])
     }
 
     @Test func deniedMeansNotRun() async throws {

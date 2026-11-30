@@ -23,7 +23,7 @@ public struct RunShell: Tool {
         let maxBytes = limits.maxOutputCharacters
 
         let request = ApprovalRequest(
-            tool: schema.name, title: "Run a shell command (timeout \(timeout) s)", detail: command)
+            tool: schema.name, subject: command, title: "Run a shell command (timeout \(timeout) s)", detail: command)
         let root = workspace.root
         return PreparedAction(approval: request) { () throws(ToolError) -> String in
             let env = ProcessInfo.processInfo.environment.merging(Self.environmentOverrides) { $1 }

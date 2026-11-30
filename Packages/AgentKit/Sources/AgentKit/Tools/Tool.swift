@@ -30,6 +30,9 @@ public protocol Tool: Sendable {
 /// What the user is asked to approve.
 public struct ApprovalRequest: Equatable, Sendable, Codable {
     public var tool: String
+    /// What the action applies to, exactly: the command line for run_shell,
+    /// the workspace-relative path for write_file. Allowlists match on this.
+    public var subject: String
     /// One line, e.g. "Run a shell command" or "Write hello.py (new file)".
     public var title: String
     /// Exactly what will happen: the full command, or the diff.
@@ -38,8 +41,9 @@ public struct ApprovalRequest: Equatable, Sendable, Codable {
     /// repaired version, which is what will actually run.
     public var repairs: [Repair]
 
-    public init(tool: String, title: String, detail: String, repairs: [Repair] = []) {
+    public init(tool: String, subject: String, title: String, detail: String, repairs: [Repair] = []) {
         self.tool = tool
+        self.subject = subject
         self.title = title
         self.detail = detail
         self.repairs = repairs

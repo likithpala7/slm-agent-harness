@@ -1,0 +1,220 @@
+import Foundation
+import Testing
+
+@testable import AgentKit
+
+/// Replies from a script, one per step, and records every transcript it saw.
+final class ScriptedBackend: ModelBackend, @unchecked Sendable {
+    struct Reply { var raw: String; var finish = Completion.Finish.endOfTurn }
+    let name = "scripted"
+    private let lock = NSLock()
+    private var replies: [Reply]
+    private(set) var seen: [Transcript] = []
+    var delay: Duration = .zero
+
+    init(_ replies: [Reply]) { self.replies = replies }
+    convenience init(_ raws: String...) { self.init(raws.map { Reply(raw: $0) }) }
+
+    func complete(_ transcript: Transcript, options: GenerationOptions) -> AsyncThrowingStream<BackendEvent, Error> {
+        let reply: Reply? = lock.withLock {
+            seen.append(transcript)
+            return replies.isEmpty ? nil : replies.removeFirst()
+        }
+        let delay = self.delay
+        return AsyncThrowingStream { c in
+            let task = Task {
+                guard let reply else { c.finish(throwing: BackendError("script ran out")); return }
+                if delay > .zero { try? await Task.sleep(for: delay) }
+                if Task.isCancelled { c.finish(); return }
+                c.yield(.text(reply.raw))
+                c.yield(.done(Completion(raw: reply.raw, finish: reply.finish, usage: Usage(
+                    promptTokens: 100, reusedPromptTokens: 90, generatedTokens: 10, timeToFirstToken: 0, decodeTokensPerSecond: 0))))
+                c.finish()
+            }
+            c.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+final class EventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: [AgentEvent] = []
+    func add(_ e: AgentEvent) { lock.withLock { events.append(e) } }
+    var all: [AgentEvent] { lock.withLock { events } }
+}
+
+func call(_ name: String, _ args: String) -> String {
+    "<tool_call>\n{\"name\": \"\(name)\", \"arguments\": \(args)}\n</tool_call>"
+}
+
+struct AgentLoopTests {
+    func run(_ backend: ScriptedBackend, in t: TempWorkspace, approver: any Approver = DenyAll(), config: AgentLoop.Config = .init())
+        async -> (AgentLoop.Result, [AgentEvent])
+    {
+        let log = EventLog()
+        let loop = AgentLoop(backend: backend, tools: .builtin(workspace: t.workspace, approver: approver), config: config)
+        let result = await loop.run("the task") { log.add($0) }
+        return (result, log.all)
+    }
+
+    @Test func answerWithoutToolsEndsTheRun() async throws {
+        let t = try TempWorkspace()
+        let (r, events) = await run(ScriptedBackend("2 + 2 = 4."), in: t)
+        #expect(r.outcome == .answered("2 + 2 = 4.") && r.stats.steps == 1)
+        guard case .runStarted(_, _, _, let tools) = events.first else { Issue.record("no runStarted"); return }
+        #expect(tools == ["read_file", "list_dir", "write_file", "run_shell"])
+        guard case .runFinished = events.last else { Issue.record("no runFinished"); return }
+    }
+
+    @Test func toolResultsGoBackToTheModel() async throws {
+        let t = try TempWorkspace()
+        try t.write("notes.txt", "buy milk\n")
+        let backend = ScriptedBackend(call("read_file", "{\"path\": \"notes.txt\"}"), "The note says: buy milk.")
+        let (r, events) = await run(backend, in: t)
+        #expect(r.outcome == .answered("The note says: buy milk."))
+        #expect(r.stats.steps == 2 && r.stats.calls == 1 && r.stats.validAsWritten == 1)
+        // Step 2's transcript: system/tools, task, the reply as generated, the result.
+        let second = backend.seen[1]
+        #expect(second.messages.count == 3)
+        #expect(second.messages[2] == .toolResults(["buy milk\n"]))
+        if case .assistant(let turn) = second.messages[1] { #expect(turn.raw == call("read_file", "{\"path\": \"notes.txt\"}")) }
+        #expect(events.contains(.toolFinished(step: 1, tool: "read_file", result: ToolResult(status: .ok, content: "buy milk\n"))))
+        // Each step's prompt starts with the previous one (append-only).
+        let p1 = Qwen3Renderer.render(backend.seen[0], generationPrompt: false).text
+        let p2 = Qwen3Renderer.render(backend.seen[1], generationPrompt: false).text
+        #expect(p2.hasPrefix(p1))
+    }
+
+    @Test func invalidCallGetsOneRepromptThenTheRunStops() async throws {
+        let t = try TempWorkspace()
+        let bad = "<tool_call>\n{'name': 'read_file'}\n</tool_call>"
+        let backend = ScriptedBackend(bad, bad, "never reached")
+        let (r, _) = await run(backend, in: t)
+        #expect(r.outcome == .repeatedInvalidCalls && r.stats.steps == 2 && r.stats.invalid == 2)
+        // The re-prompt is the error message, as the tool result.
+        guard case .toolResults(let results) = backend.seen[1].messages.last else { Issue.record("no results"); return }
+        #expect(results[0].hasPrefix("Error: the tool call was not run. Its JSON is invalid: expected a key in double quotes"))
+    }
+
+    @Test func invalidCallFixedOnRetryContinues() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "A")
+        let backend = ScriptedBackend(
+            call("read_file", "{\"file\": \"a.txt\"}"), call("read_file", "{\"path\": \"a.txt\"}"), "It says A.")
+        let (r, _) = await run(backend, in: t)
+        #expect(r.outcome == .answered("It says A."))
+        #expect(r.stats.invalid == 1 && r.stats.validAsWritten == 1)
+    }
+
+    @Test func denialIsReportedAndTheRunGoesOn() async throws {
+        let t = try TempWorkspace()
+        let backend = ScriptedBackend(call("run_shell", "{\"command\": \"rm -rf build\"}"), "OK, I won't delete it.")
+        let (r, events) = await run(backend, in: t, approver: DenyAll())
+        #expect(r.outcome == .answered("OK, I won't delete it.") && r.stats.denied == 1)
+        #expect(events.contains(.approvalDecided(step: 1, approved: false, by: "DenyAll")))
+        guard case .toolResults(let results) = backend.seen[1].messages.last else { return }
+        #expect(results[0].hasPrefix("The user denied this action."))
+    }
+
+    @Test func allowlistApprovesExactMatchesOnly() async throws {
+        let t = try TempWorkspace()
+        let backend = ScriptedBackend(
+            call("write_file", "{\"path\": \"TODO.md\", \"content\": \"- a\\n\"}") + "\n"
+                + call("write_file", "{\"path\": \"other.md\", \"content\": \"x\"}"),
+            "Done.")
+        let (r, _) = await run(backend, in: t, approver: AllowlistApprover(writes: ["TODO.md"]))
+        #expect(t.read("TODO.md") == "- a\n" && t.read("other.md") == nil)
+        #expect(r.stats.denied == 1)
+    }
+
+    @Test func repairedCallsAreNeverAutoApproved() async throws {
+        let approver = AllowlistApprover(commands: ["ls"])
+        #expect(await approver.approve(ApprovalRequest(tool: "run_shell", subject: "ls", title: "", detail: "ls")))
+        #expect(!(await approver.approve(ApprovalRequest(tool: "run_shell", subject: "ls", title: "", detail: "ls", repairs: [.trailingCommas]))))
+    }
+
+    @Test func stepLimitStopsALoopingModel() async throws {
+        let t = try TempWorkspace()
+        var config = AgentLoop.Config()
+        config.maxSteps = 3
+        let backend = ScriptedBackend(Array(repeating: ScriptedBackend.Reply(raw: call("list_dir", "{}")), count: 5))
+        let (r, _) = await run(backend, in: t, config: config)
+        #expect(r.outcome == .stepLimit && r.stats.steps == 3 && backend.seen.count == 3)
+    }
+
+    @Test func announcedActionGetsOneNudge() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "A")
+        let backend = ScriptedBackend("Let me read the file.", call("read_file", "{\"path\": \"a.txt\"}"), "It says A.")
+        let (r, events) = await run(backend, in: t)
+        #expect(r.outcome == .answered("It says A.") && r.stats.nudges == 1)
+        #expect(backend.seen[1].messages.last == .user(AgentLoop.nudgeText))
+        #expect(events.contains(.loopMessage(step: 1, kind: "nudge", text: AgentLoop.nudgeText)))
+
+        // Only one per run: the second announcement is taken as the answer.
+        let again = ScriptedBackend("I'll check it.", "I'll check it now.")
+        let (r2, _) = await run(again, in: t)
+        #expect(r2.outcome == .answered("I'll check it now.") && r2.stats.nudges == 1)
+    }
+
+    @Test(arguments: [
+        ("Let me read notes.txt.", true), ("I'll run the tests now.", true), ("I will check the folder", true),
+        ("The file says: buy milk.", false), ("Shall I delete it?", false), ("Let me know if you need more.", false),
+        ("It says A. Let me know if you need more!", false),
+    ])
+    func announcementDetector(text: String, expected: Bool) {
+        #expect(AgentLoop.announcesAction(text) == expected)
+    }
+
+    @Test func callCutOffAtTheTokenLimitIsNotRun() async throws {
+        let t = try TempWorkspace()
+        let backend = ScriptedBackend([
+            .init(raw: "<tool_call>\n{\"name\": \"write_file\", \"arguments\": {\"path\": \"a.txt\", \"content\": \"half", finish: .tokenLimit),
+            .init(raw: "Stopping."),
+        ])
+        let (r, _) = await run(backend, in: t, approver: AllowlistApprover(writes: ["a.txt"]))
+        #expect(t.read("a.txt") == nil)
+        #expect(r.stats.invalid == 1)
+    }
+
+    /// Real failure from the gate run: thinking until the token limit, no call.
+    @Test func turnCutOffWithoutACallIsNotAnAnswer() async throws {
+        let t = try TempWorkspace()
+        let backend = ScriptedBackend([.init(raw: "<think>\nSo, perhaps the steps are", finish: .tokenLimit)])
+        let (r, _) = await run(backend, in: t)
+        #expect(r.outcome == .outOfTokens)
+    }
+
+    @Test func cancellationStopsTheRun() async throws {
+        let t = try TempWorkspace()
+        let backend = ScriptedBackend(call("list_dir", "{}"), "never")
+        backend.delay = .seconds(30)
+        let loop = AgentLoop(backend: backend, tools: .builtin(workspace: t.workspace, approver: DenyAll()))
+        let task = Task { await loop.run("x") { _ in } }
+        try await Task.sleep(for: .milliseconds(100))
+        task.cancel()
+        let start = ContinuousClock.now
+        let r = await task.value
+        #expect(r.outcome == .cancelled)
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
+    @Test func traceIsOneJSONObjectPerLine() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "A")
+        let traceURL = t.url.appending(path: "trace/run.jsonl")
+        let trace = try TraceWriter(url: traceURL)
+        let loop = AgentLoop(
+            backend: ScriptedBackend(call("read_file", "{\"path\": \"a.txt\"}"), "A."),
+            tools: .builtin(workspace: t.workspace, approver: DenyAll()))
+        _ = await loop.run("read a") { trace.write($0) }
+        let lines = try String(contentsOf: traceURL, encoding: .utf8).split(separator: "\n")
+        let kinds = try lines.map { line -> String in
+            let obj = try JSONValue.parse(String(line))
+            #expect(obj["time"]?.stringValue != nil)
+            return obj["event"]!.objectValue!.first!.key
+        }
+        #expect(kinds == ["runStarted", "stepStarted", "modelFinished", "callParsed", "toolFinished",
+                          "stepStarted", "modelFinished", "runFinished"])
+    }
+}

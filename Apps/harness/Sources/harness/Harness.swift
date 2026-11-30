@@ -32,6 +32,12 @@ struct Generate: AsyncParsableCommand {
     @Option(name: .customLong("top-p"))
     var topP: Float = 1
 
+    @Option(name: .customLong("top-k"), help: "0 is off.")
+    var topK = 0
+
+    @Option(name: .customLong("presence-penalty"))
+    var presencePenalty: Float = 0
+
     @Option var seed: UInt64 = 0
 
     @Flag(help: "Let the model reason in a <think> block before answering.")
@@ -60,6 +66,8 @@ struct Generate: AsyncParsableCommand {
         params.maxTokens = maxTokens
         params.temperature = temp
         params.topP = topP
+        params.topK = topK
+        params.presencePenalty = presencePenalty
         params.seed = seed
 
         let stdout = FileHandle.standardOutput

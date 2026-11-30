@@ -49,6 +49,18 @@ public struct AssistantTurn: Equatable, Sendable {
     }
 }
 
+/// How earlier assistant turns appear in the prompt (decision 0002).
+public enum HistoryFormat: String, Sendable, Codable, CaseIterable {
+    /// Exactly as the model saw and wrote them: with thinking off, each keeps
+    /// the empty `<think>` block its generation prompt had. Strictly append-only.
+    case asGenerated = "as-generated"
+    /// The official chat template's rule: with thinking off, the empty block
+    /// is dropped from every assistant turn except the last message. Each step
+    /// then re-processes the latest reply and its results (the reply's block
+    /// changed), but everything before it is still reused.
+    case official
+}
+
 public enum Message: Equatable, Sendable {
     case user(String)
     case assistant(AssistantTurn)
@@ -70,12 +82,14 @@ public struct Transcript: Equatable, Sendable {
     public let tools: [ToolSchema]
     /// Whether the model reasons in a `<think>` block before answering.
     public let thinking: Bool
+    public let history: HistoryFormat
     public private(set) var messages: [Message] = []
 
-    public init(system: String? = nil, tools: [ToolSchema] = [], thinking: Bool = false) {
+    public init(system: String? = nil, tools: [ToolSchema] = [], thinking: Bool = false, history: HistoryFormat = .asGenerated) {
         self.system = system
         self.tools = tools
         self.thinking = thinking
+        self.history = history
     }
 
     public mutating func append(_ message: Message) {

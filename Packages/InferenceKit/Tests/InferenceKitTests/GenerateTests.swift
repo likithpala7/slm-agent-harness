@@ -20,6 +20,15 @@ struct SamplerTests {
         #expect(kept(1.0) == [true, true, true, true])
     }
 
+    @Test func topKKeepsTheKLargest() {
+        let k2 = (Sampler.applyTopK(logprobs, 2) .> -Float.infinity).asArray(Bool.self)
+        #expect(k2 == [false, false, true, true])
+        let k1 = (Sampler.applyTopK(logprobs, 1) .> -Float.infinity).asArray(Bool.self)
+        #expect(k1 == [false, false, false, true])
+        // Kept values are untouched.
+        #expect(Sampler.applyTopK(logprobs, 2)[0, 3].item(Float.self) == logprobs[0, 3].item(Float.self))
+    }
+
     @Test func greedyPicksTheMaximum() {
         var s = Sampler()
         #expect(s(logprobs).item(Int.self) == 3)
@@ -80,6 +89,51 @@ struct GenerateTests {
             let ours = g.generate(prompt: p.ids, parameters: params).tokens
             #expect(ours == s.tokens, "\(p.name): first difference at \(firstDifference(ours, s.tokens))")
         }
+    }
+
+    /// Qwen3's recommended settings (top-p 0.8, top-k 20, presence penalty 1.5)
+    /// equal the oracle using mlx-lm's own `apply_top_k` and presence penalty.
+    @Test(arguments: testModels)
+    func qwenRecommendedSamplingMatchesOracle(model: String) async throws {
+        let g = try await Generator.load(from: Repo.modelDir(model))
+        var checked = 0
+        for p in try Golden.load(model).prompts {
+            guard let s = p.sampled_qwen else { continue }
+            var params = GenerateParameters()
+            params.maxTokens = s.tokens.count
+            (params.temperature, params.topP, params.topK, params.seed) = (s.temp, s.top_p, s.top_k, s.seed)
+            params.presencePenalty = s.presence_penalty
+            let ours = g.generate(prompt: p.ids, parameters: params).tokens
+            #expect(ours == s.tokens, "\(p.name): first difference at \(firstDifference(ours, s.tokens))")
+            checked += 1
+        }
+        #expect(checked == 3)
+    }
+
+    /// The penalty window spans tokens already in the cache: generating the
+    /// last part of a prompt with the rest passed as `context` gives the same
+    /// tokens as generating from the whole prompt.
+    @Test func presencePenaltySeesTheCachedContext() async throws {
+        let g = try await Generator.load(from: Repo.modelDir("Qwen3-0.6B-4bit"))
+        let ids = try #require(Golden.load("Qwen3-0.6B-4bit").prompts.first { $0.name == "code" }).ids
+        var params = GenerateParameters()
+        params.maxTokens = 24
+        params.presencePenalty = 1.5
+        let whole = g.generate(prompt: ids, parameters: params).tokens
+
+        let cache = [KVCache].make(for: g.model.config)
+        let split = ids.count - 3
+        _ = g.model(MLXArray(ids[..<split].map(Int32.init)).expandedDimensions(axis: 0), cache: cache)
+        let resumed = g.generate(prompt: Array(ids[split...]), parameters: params, cache: cache, context: Array(ids[..<split])).tokens
+        // Greedy with a penalty: the same window must give the same choices
+        // (prefill shapes differ, so allow the documented near-tie exception).
+        #expect(resumed.prefix(8) == whole.prefix(8))
+        let withoutContext = { () -> [Int] in
+            let c = [KVCache].make(for: g.model.config)
+            _ = g.model(MLXArray(ids[..<split].map(Int32.init)).expandedDimensions(axis: 0), cache: c)
+            return g.generate(prompt: Array(ids[split...]), parameters: params, cache: c).tokens
+        }()
+        print("presence window without context: \(withoutContext == whole ? "same" : "different") tokens")
     }
 
     @Test func stopsAtMaxTokensAndWhenTheCallerSaysSo() async throws {

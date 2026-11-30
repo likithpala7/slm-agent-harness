@@ -11,7 +11,10 @@ import Foundation
 public struct AgentLoop: Sendable {
     public struct Config: Sendable {
         public var maxSteps = 12
-        public var options = GenerationOptions()
+        public var options = GenerationOptions.qwen3(thinking: false)
+        /// Calls beyond this in one turn are not run (they get an error result).
+        /// The gate run saw 51 identical calls in one turn from a model stuck repeating.
+        public var maxCallsPerTurn = 8
         /// A step whose calls are all invalid gets their error messages as tool
         /// results: that's the re-prompt (repair ladder rung 5). If the next
         /// step's calls are all invalid again, the run stops.
@@ -20,6 +23,9 @@ public struct AgentLoop: Sendable {
         /// as the answer. One nudge per run asks the model to act instead.
         public var maxNudges = 1
         public var thinking = false
+        /// Official by default: as-generated history made the 1.7B loop in 20 of
+        /// 20 gate runs (decision 0002, revised 2026-11-30).
+        public var history = HistoryFormat.official
         public init() {}
     }
 
@@ -47,7 +53,8 @@ public struct AgentLoop: Sendable {
         let start = ContinuousClock.now
         var stats = RunStats()
         var transcript = Transcript(
-            system: AgentPrompt.system(workspace: tools.workspace.root), tools: tools.schemas, thinking: config.thinking)
+            system: AgentPrompt.system(workspace: tools.workspace.root), tools: tools.schemas, thinking: config.thinking,
+            history: config.history)
         transcript.append(.user(task))
         onEvent(.runStarted(task: task, backend: backend.name, workspace: tools.workspace.root, tools: tools.schemas.map(\.name)))
 
@@ -105,7 +112,15 @@ public struct AgentLoop: Sendable {
             let stepTools = ToolRegistry(
                 tools: tools.tools, workspace: tools.workspace,
                 approver: ReportingApprover(inner: tools.approver, step: step, onEvent: onEvent))
-            for call in parsed.calls {
+            for (i, call) in parsed.calls.enumerated() {
+                if i >= config.maxCallsPerTurn {
+                    let skipped = ToolResult(
+                        status: .error,
+                        content: "Error: only \(config.maxCallsPerTurn) tool calls are run per turn; this one was skipped.")
+                    onEvent(.toolFinished(step: step, tool: call.call?.name ?? "(invalid call)", result: skipped))
+                    results.append(skipped.content)
+                    continue
+                }
                 if call.error != nil {
                     stats.invalid += 1
                 } else if call.repairs.isEmpty {

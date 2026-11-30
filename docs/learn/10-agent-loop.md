@@ -47,9 +47,29 @@ stops, and a confused model's repaired writes to the wrong file were never auto-
 - an easier task (summarize two files): got it almost right in one turn, but with a stray `"}` after the JSON,
   then collapsed into 51 identical calls in one turn
 
-`experiments/2026-11-30-history-format/` rules out the history format as the cause. Qwen's model card recommends
-temperature 0.7, top-p 0.8, **top-k 20** for non-thinking mode, plus `presence_penalty` against repetition, and says
-not to use greedy decoding. The harness defaults to greedy and has neither top-k nor presence penalty.
+### Option 1: fix sampling, then re-run (`experiments/2026-11-30-gate-rerun/`)
+- **Sampling.** Qwen's model card recommends temperature 0.7, top-p 0.8, top-k 20 for thinking off, and warns against
+  greedy decoding. The sampler gained top-k and presence penalty, matching mlx-lm token for token
+  (`qwenRecommendedSamplingMatchesOracle`), and agents now sample with those settings by default. Result on the gate
+  task: **no change.** The model is so confident at each tool-call step that top-p 0.8 leaves one token, so 10 seeds
+  gave 10 identical runs. Presence penalty 1.5 didn't change them either (the repeated choice is further back than its
+  20-token window).
+- **History format.** That left the format. Each arm got 10 seeds per round:
+
+  | | reached `write_file` |
+  |---|---|
+  | as-generated | 0/20, then 0/10: loops |
+  | official | 19/20, then 10/10 |
+
+  So the agent now defaults to the official format (decision 0002, revised). It costs 1–2 points of cache reuse.
+- **The task wording was ambiguous.** "Write them to TODO.md" sent 42 of 43 writes to `src/TODO.md`, which the
+  allowlist denied. Round 2 says "TODO.md in the workspace root".
+- **Two smaller fixes from the gate:** stray `"` after a call is now repaired (`extraClosers`), and at most 8 calls run per
+  turn.
+
+**Gate status: not passed.** Under the strict check (all three TODOs and both file names), it's 0/10 in round 2. With
+the official format the model writes `TODO.md` in 6 of 10 runs: two had both of `app.swift`'s TODOs exactly but
+missed `util.swift`; the others listed file names instead of TODOs (one invented).
 
 ## Exercises
 1. Read `traces/gate-1.jsonl` (the greedy loop). Using `stepStarted.promptSHA256` and `modelFinished.usage`, show

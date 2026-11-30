@@ -35,7 +35,9 @@ public enum Qwen3Renderer {
     public static func render(_ t: Transcript, generationPrompt: Bool = true) -> [PromptPiece] {
         var b = PromptBuilder(specials: controlTokens)
         header(t, into: &b)
-        for m in t.messages { message(m, thinking: t.thinking, into: &b) }
+        for (i, m) in t.messages.enumerated() {
+            message(m, thinking: t.thinking, dropEmptyThink: dropsEmptyThink(t, at: i), into: &b)
+        }
         if generationPrompt { Self.generationPrompt(thinking: t.thinking, into: &b) }
         return b.pieces
     }
@@ -65,7 +67,13 @@ public enum Qwen3Renderer {
         }
     }
 
-    static func message(_ m: Message, thinking: Bool, into b: inout PromptBuilder) {
+    /// With `HistoryFormat.official` and thinking off, an assistant turn that
+    /// isn't the last message is rendered without the empty think block.
+    public static func dropsEmptyThink(_ t: Transcript, at index: Int) -> Bool {
+        t.history == .official && !t.thinking && index < t.messages.count - 1
+    }
+
+    static func message(_ m: Message, thinking: Bool, dropEmptyThink: Bool = false, into b: inout PromptBuilder) {
         switch m {
         case .user(let content):
             b.special("<|im_start|>")
@@ -89,10 +97,10 @@ public enum Qwen3Renderer {
             if let raw = turn.raw {
                 // Exactly what followed the generation prompt. Control tokens in
                 // it (`<tool_call>`, `</think>`) were generated as such.
-                generationPrompt(thinking: thinking, into: &b)
+                generationPrompt(thinking: thinking || dropEmptyThink, into: &b)
                 b.template(raw)
             } else {
-                assistantFields(turn, into: &b)
+                assistantFields(turn, dropEmptyThink: dropEmptyThink, into: &b)
             }
             b.special("<|im_end|>")
             b.text("\n")
@@ -102,13 +110,17 @@ public enum Qwen3Renderer {
     /// An assistant turn built from its fields, in the template's own format.
     /// Thinking off means `reasoning` is nil, and the empty block below is then
     /// the same text the generation prompt contained.
-    static func assistantFields(_ turn: AssistantTurn, into b: inout PromptBuilder) {
+    static func assistantFields(_ turn: AssistantTurn, dropEmptyThink: Bool = false, into b: inout PromptBuilder) {
         b.special("<|im_start|>")
         b.text("assistant\n")
-        b.special("<think>")
-        b.text("\n" + trim(turn.reasoning ?? "", leading: true, trailing: true) + "\n")
-        b.special("</think>")
-        b.text("\n\n" + trim(turn.content, leading: true, trailing: false))
+        if dropEmptyThink && (turn.reasoning ?? "").isEmpty {
+            b.text(trim(turn.content, leading: true, trailing: false))
+        } else {
+            b.special("<think>")
+            b.text("\n" + trim(turn.reasoning ?? "", leading: true, trailing: true) + "\n")
+            b.special("</think>")
+            b.text("\n\n" + trim(turn.content, leading: true, trailing: false))
+        }
         for (i, call) in turn.toolCalls.enumerated() {
             if i > 0 || !turn.content.isEmpty { b.text("\n") }
             b.special("<tool_call>")

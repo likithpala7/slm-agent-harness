@@ -79,10 +79,12 @@ struct AgentLoopTests {
         #expect(second.messages[2] == .toolResults(["buy milk\n"]))
         if case .assistant(let turn) = second.messages[1] { #expect(turn.raw == call("read_file", "{\"path\": \"notes.txt\"}")) }
         #expect(events.contains(.toolFinished(step: 1, tool: "read_file", result: ToolResult(status: .ok, content: "buy milk\n"))))
-        // Each step's prompt starts with the previous one (append-only).
+        // Official history: everything up to the latest reply is unchanged, so
+        // step 2's prompt starts with step 1's prompt minus its generation prompt.
         let p1 = Qwen3Renderer.render(backend.seen[0], generationPrompt: false).text
         let p2 = Qwen3Renderer.render(backend.seen[1], generationPrompt: false).text
         #expect(p2.hasPrefix(p1))
+        #expect(p2.contains("<|im_start|>assistant\n<tool_call>"))  // the reply, without its empty think block
     }
 
     @Test func invalidCallGetsOneRepromptThenTheRunStops() async throws {
@@ -140,6 +142,24 @@ struct AgentLoopTests {
         let backend = ScriptedBackend(Array(repeating: ScriptedBackend.Reply(raw: call("list_dir", "{}")), count: 5))
         let (r, _) = await run(backend, in: t, config: config)
         #expect(r.outcome == .stepLimit && r.stats.steps == 3 && backend.seen.count == 3)
+    }
+
+    @Test func callsBeyondThePerTurnCapAreSkipped() async throws {
+        let t = try TempWorkspace()
+        var config = AgentLoop.Config()
+        config.maxCallsPerTurn = 2
+        let backend = ScriptedBackend(String(repeating: call("list_dir", "{}") + "\n", count: 5), "Done.")
+        let (r, _) = await run(backend, in: t, config: config)
+        guard case .toolResults(let results) = backend.seen[1].messages.last else { Issue.record("no results"); return }
+        #expect(results.count == 5)
+        #expect(results.suffix(3).allSatisfy { $0.hasPrefix("Error: only 2 tool calls are run per turn") })
+        #expect(r.outcome == .answered("Done."))
+    }
+
+    @Test func agentsSampleWithQwensSettingsByDefault() {
+        let o = AgentLoop.Config().options
+        #expect(o.temperature == 0.7 && o.topP == 0.8 && o.topK == 20 && o.presencePenalty == 0)
+        #expect(AgentLoop.Config().history == .official)
     }
 
     @Test func announcedActionGetsOneNudge() async throws {

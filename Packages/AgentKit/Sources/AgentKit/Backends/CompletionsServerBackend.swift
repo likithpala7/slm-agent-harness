@@ -74,6 +74,8 @@ public struct CompletionsServerBackend: ModelBackend {
             "max_tokens": .number(String(options.maxTokens)),
             "temperature": .number(String(options.temperature)),
             "top_p": .number(String(options.topP)),
+            "top_k": .number(String(options.topK)),
+            "presence_penalty": .number(String(options.presencePenalty)),
             "seed": .number(String(options.seed)),
             "stream": true,
             "stream_options": ["include_usage": true],

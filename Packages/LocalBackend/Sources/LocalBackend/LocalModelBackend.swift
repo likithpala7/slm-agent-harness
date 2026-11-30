@@ -99,8 +99,12 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
         p.maxTokens = options.maxTokens
         p.temperature = options.temperature
         p.topP = options.topP
+        p.topK = options.topK
+        p.presencePenalty = options.presencePenalty
         p.seed = options.seed
-        let result = generator.generate(prompt: Array(prompt[reuse...]), parameters: p, cache: cache) { piece in
+        let result = generator.generate(
+            prompt: Array(prompt[reuse...]), parameters: p, cache: cache, context: Array(prompt[..<reuse])
+        ) { piece in
             onText(piece)
             return !stop.isSet
         }
@@ -133,13 +137,15 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
     /// A reply this backend generated is replaced by its exact token IDs.
     private func encode(_ t: Transcript, generationPrompt: Bool) throws -> [Int] {
         var ids = try encode(Qwen3Renderer.headerPieces(t))
-        for m in t.messages {
+        for (i, m) in t.messages.enumerated() {
+            let drop = Qwen3Renderer.dropsEmptyThink(t, at: i)
             if case .assistant(let turn) = m, let raw = turn.raw, let reply = generated[raw] {
-                ids += try encode(Qwen3Renderer.generationPromptPieces(thinking: t.thinking))
+                // Without the empty think block, the header is the thinking-on one.
+                ids += try encode(Qwen3Renderer.generationPromptPieces(thinking: t.thinking || drop))
                 ids += reply
                 ids += [imEnd] + generator.tokenizer.encode("\n")
             } else {
-                ids += try encode(Qwen3Renderer.pieces(for: m, thinking: t.thinking))
+                ids += try encode(Qwen3Renderer.pieces(for: m, thinking: t.thinking, dropEmptyThink: drop))
             }
         }
         if generationPrompt { ids += try encode(Qwen3Renderer.generationPromptPieces(thinking: t.thinking)) }

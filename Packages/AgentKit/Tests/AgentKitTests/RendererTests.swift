@@ -76,6 +76,18 @@ struct RendererTests {
         }
     }
 
+    /// `HistoryFormat.official` reproduces the template exactly where the
+    /// default format deliberately differs (thinking off, empty think blocks).
+    @Test func officialHistoryMatchesTheTemplate() throws {
+        let cases = ChatFixtures.cases.filter { $0.expect == "drops_empty_think" }
+        #expect(cases.count == 2)
+        for c in cases {
+            var t = Transcript(system: c.transcript.system, tools: c.transcript.tools, thinking: false, history: .official)
+            for m in c.transcript.messages { t.append(m) }
+            #expect(Qwen3Renderer.render(t, generationPrompt: c.generationPrompt).text == c.officialText, "\(c.name)")
+        }
+    }
+
     /// The property the KV cache relies on: the prompt after any number of
     /// messages starts with the prompt after fewer, and the generation prompt is
     /// the start of the assistant turn that follows it.

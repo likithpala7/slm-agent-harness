@@ -13,21 +13,30 @@ import mlx.core as mx
 from mlx_lm import load
 from mlx_lm.generate import generate_step
 from mlx_lm.models.cache import make_prompt_cache
-from mlx_lm.sample_utils import apply_top_p, make_sampler
+from mlx_lm.sample_utils import apply_top_k, apply_top_p, make_logits_processors, make_sampler
 
 # Seeded sampling. The harness owns its randomness (one key per request, split
 # once per step) instead of mlx-lm's global RNG, so the oracle does the same.
 SAMPLE = {"temp": 0.7, "top_p": 0.9, "seed": 7, "tokens": 32, "prompts": ["short", "code"]}
+# Qwen3's recommended non-thinking settings (model card), plus the presence
+# penalty it suggests against repetition: top-p then top-k (mlx-lm's order),
+# and the penalty applied to logits over the last 20 tokens of the context.
+SAMPLE_QWEN = {"temp": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5, "seed": 7, "tokens": 32,
+               "prompts": ["short", "code", "tools"]}
 CHUNKED = {"prefill_step_size": 256, "prompts": ["long"]}
 
 
-def keyed_sampler(temp: float, top_p: float, seed: int):
+def keyed_sampler(temp: float, top_p: float, seed: int, top_k: int = 0):
     key = mx.random.key(seed)
 
     def sample(logprobs):
         nonlocal key
         key, sub = mx.random.split(key)
-        return mx.random.categorical(apply_top_p(logprobs, top_p) * (1.0 / temp), key=sub)
+        if 0 < top_p < 1:
+            logprobs = apply_top_p(logprobs, top_p)
+        if top_k > 0:
+            logprobs = apply_top_k(logprobs, top_k)
+        return mx.random.categorical(logprobs * (1.0 / temp), key=sub)
 
     return sample
 
@@ -168,6 +177,13 @@ def fixture_for(repo: str, rev: str, local_dir: str) -> dict:
             t, _ = run(model, prompt, keyed_sampler(s["temp"], s["top_p"], s["seed"]),
                        s["tokens"], eos)
             entry["sampled"] = {k: s[k] for k in ("temp", "top_p", "seed")} | {"tokens": t}
+
+        # 6. The same with top-k and a presence penalty.
+        if name in SAMPLE_QWEN["prompts"]:
+            s = SAMPLE_QWEN
+            t, _ = run(model, prompt, keyed_sampler(s["temp"], s["top_p"], s["seed"], top_k=s["top_k"]),
+                       s["tokens"], eos, logits_processors=make_logits_processors(presence_penalty=s["presence_penalty"]))
+            entry["sampled_qwen"] = {k: s[k] for k in ("temp", "top_p", "top_k", "presence_penalty", "seed")} | {"tokens": t}
 
         out["prompts"].append(entry)
         print(f"  {name}: {len(ids)} prompt tokens, {len(tokens)} generated, "

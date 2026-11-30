@@ -28,11 +28,18 @@ struct Run: AsyncParsableCommand {
 
     @Option(name: .customLong("max-steps")) var maxSteps = 12
     @Option(name: .customLong("max-tokens"), help: "Per model turn.") var maxTokens = 1024
-    @Option(help: "0 is greedy.") var temp: Float = 0
+    @Option(help: "Default: Qwen3's recommendation, 0.7 (0.6 with --thinking). 0 is greedy.") var temp: Float?
+    @Option(name: .customLong("top-p"), help: "Default 0.8 (0.95 with --thinking).") var topP: Float?
+    @Option(name: .customLong("top-k"), help: "Default 20. 0 is off.") var topK: Int?
+    @Option(name: .customLong("presence-penalty"), help: "Against repetition; Qwen suggests up to 1.5. Default 0.")
+    var presencePenalty: Float = 0
     @Option var seed: UInt64 = 0
 
     @Flag(help: "Let the model reason in a <think> block each turn (more tokens; local backend only).")
     var thinking = false
+
+    @Option(help: "How earlier turns appear: as-generated (append-only) or official (the chat template's rule).")
+    var history: String = "official"
 
     @Option(name: .customLong("allow-write"), help: "Approve writes to this workspace-relative path without asking. Repeatable.")
     var allowWrite: [String] = []
@@ -45,6 +52,9 @@ struct Run: AsyncParsableCommand {
 
     func validate() throws {
         guard maxSteps > 0, maxTokens > 0 else { throw ValidationError("--max-steps and --max-tokens must be > 0") }
+        if let temp, temp < 0 { throw ValidationError("--temp must be >= 0") }
+        if let topP, !(topP > 0 && topP <= 1) { throw ValidationError("--top-p must be in (0, 1]") }
+        if let topK, topK < 0 { throw ValidationError("--top-k must be >= 0") }
     }
 
     func run() async throws {
@@ -68,10 +78,19 @@ struct Run: AsyncParsableCommand {
             commands: Set(allowCommand), writes: Set(allowWrite), fallback: TerminalApprover(printer: out))
         var config = AgentLoop.Config()
         config.maxSteps = maxSteps
-        config.options.maxTokens = maxTokens
-        config.options.temperature = temp
-        config.options.seed = seed
         config.thinking = thinking
+        guard let format = HistoryFormat(rawValue: history) else {
+            throw ValidationError("--history must be one of: \(HistoryFormat.allCases.map(\.rawValue).joined(separator: ", "))")
+        }
+        config.history = format
+        var options = GenerationOptions.qwen3(thinking: thinking)
+        options.maxTokens = maxTokens
+        options.seed = seed
+        options.presencePenalty = presencePenalty
+        if let temp { options.temperature = temp }
+        if let topP { options.topP = topP }
+        if let topK { options.topK = topK }
+        config.options = options
         let loop = AgentLoop(backend: backend, tools: .builtin(workspace: ws, approver: approver), config: config)
 
         let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
@@ -79,6 +98,8 @@ struct Run: AsyncParsableCommand {
         let traceURL = URL(filePath: trace ?? "traces/run-\(stamp).jsonl", relativeTo: URL.currentDirectory()).standardizedFileURL
         let writer = try TraceWriter(url: traceURL)
         out.line("trace       \(traceURL.path)")
+        out.line("sampling    temp \(options.temperature), top-p \(options.topP), top-k \(options.topK), "
+            + "presence \(options.presencePenalty), seed \(seed), history \(format.rawValue)")
 
         // Ctrl-C cancels the run: generation stops, a running command's whole
         // process group is stopped. A second Ctrl-C quits immediately.

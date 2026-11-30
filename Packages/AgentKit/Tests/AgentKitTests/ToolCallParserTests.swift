@@ -96,6 +96,7 @@ struct ToolCallParserTests {
         ("```json\n{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"}}\n```", [.codeFence]),
         ("{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\",},}", [.trailingCommas]),
         ("{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"}}}", [.extraClosers]),
+        ("{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"}}\"}", [.extraClosers]),  // real 1.7B output
         ("{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"", [.unclosedBrackets]),
         ("{\"name\": \"read_file\", \"arguments\": {\"path\": \"a", [.unclosedBrackets]),
         ("{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\",", [.unclosedBrackets, .trailingCommas]),

@@ -99,6 +99,25 @@ struct LocalModelBackendTests {
         #expect(backend.cachedTokenCount == second.usage.promptTokens + second.usage.generatedTokens)
     }
 
+    /// Official history (the agent default): the latest reply loses its empty
+    /// think block, so reuse stops just inside the previous generation prompt.
+    /// Everything before it still comes from the cache.
+    @Test func officialHistoryReusesAllButTheLatestReply() async throws {
+        let backend = try await Models.shared.backend()
+        var options = GenerationOptions()
+        options.maxTokens = 200
+        var t = Transcript(system: AgentPrompt.system(workspace: "~/project"), tools: AgentPrompt.builtinTools, history: .official)
+        t.append(.user("Show me notes.txt"))
+        let (_, first) = try await collect(backend.complete(t, options: options))
+        t.append(.assistant(ToolCallParser.parse(first.raw, tools: AgentPrompt.builtinTools).turn))
+        t.append(.toolResults(["buy milk\ncall Bob"]))
+        let (_, second) = try await collect(backend.complete(t, options: options))
+        // Lost: the think block's few tokens, plus the reply re-processed after it.
+        #expect(second.usage.reusedPromptTokens < first.usage.promptTokens)
+        #expect(second.usage.reusedPromptTokens >= first.usage.promptTokens - 6)
+        #expect(second.usage.promptTokens - second.usage.reusedPromptTokens < first.usage.generatedTokens + 40)
+    }
+
     /// The same request twice: everything but the last prompt token is reused,
     /// and the computation is identical, so the reply is too.
     @Test func sameRequestTwiceGivesTheSameReply() async throws {

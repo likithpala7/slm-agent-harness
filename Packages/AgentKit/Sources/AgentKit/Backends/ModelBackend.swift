@@ -17,8 +17,25 @@ public struct GenerationOptions: Sendable, Equatable, Codable {
     /// 0 is greedy.
     public var temperature: Float = 0
     public var topP: Float = 1
+    /// 0 is off.
+    public var topK = 0
+    /// Subtracted from the logits of tokens seen in the last 20; 0 is off.
+    public var presencePenalty: Float = 0
     public var seed: UInt64 = 0
+    /// Greedy: deterministic, for tests. Agents should use `qwen3(thinking:)`.
     public init() {}
+
+    /// Qwen's recommended settings, from the Qwen3 model card: thinking off,
+    /// temperature 0.7, top-p 0.8, top-k 20; thinking on, 0.6 / 0.95 / 20.
+    /// The card warns against greedy decoding ("endless repetitions"), which
+    /// is how the M1 gate run failed. Presence penalty stays 0 here: the card
+    /// suggests it only against repetition, and it also pushes down the JSON
+    /// punctuation every tool call repeats. Measure before turning it on.
+    public static func qwen3(thinking: Bool) -> GenerationOptions {
+        var o = GenerationOptions()
+        (o.temperature, o.topP, o.topK) = thinking ? (0.6, 0.95, 20) : (0.7, 0.8, 20)
+        return o
+    }
 }
 
 public enum BackendEvent: Sendable, Equatable {
@@ -87,9 +104,9 @@ extension Qwen3Renderer {
     /// generation prompt, and each part starts with a control token, so parts
     /// can be encoded separately and concatenated: the result equals encoding
     /// the whole prompt at once.
-    public static func pieces(for message: Message, thinking: Bool) -> [PromptPiece] {
+    public static func pieces(for message: Message, thinking: Bool, dropEmptyThink: Bool = false) -> [PromptPiece] {
         var b = PromptBuilder(specials: controlTokens)
-        Self.message(message, thinking: thinking, into: &b)
+        Self.message(message, thinking: thinking, dropEmptyThink: dropEmptyThink, into: &b)
         return b.pieces
     }
 

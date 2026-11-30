@@ -86,8 +86,9 @@ enum JSONRepair {
         return String(out)
     }
 
-    /// `{"a": {"b": 1}}}` -> `{"a": {"b": 1}}`. Only closers after a complete
-    /// value are dropped; any other trailing text is left (and fails to parse).
+    /// `{"a": {"b": 1}}}` -> `{"a": {"b": 1}}`. Only closing brackets and stray
+    /// quotes after a complete value are dropped (`..."}}"}` was seen from the
+    /// 1.7B); any other trailing text is left, and fails to parse.
     static func dropExtraClosers(_ s: String) -> String? {
         var depth = 0
         var end: String.UnicodeScalarView.Index?
@@ -115,8 +116,8 @@ enum JSONRepair {
         guard let end else { return nil }
         let rest = s.unicodeScalars[end...]
         guard !rest.isEmpty,
-            rest.allSatisfy({ $0 == "}" || $0 == "]" || $0.properties.isWhitespace }),
-            rest.contains(where: { $0 == "}" || $0 == "]" })
+            rest.allSatisfy({ $0 == "}" || $0 == "]" || $0 == "\"" || $0.properties.isWhitespace }),
+            rest.contains(where: { $0 == "}" || $0 == "]" || $0 == "\"" })
         else { return nil }
         return String(String.UnicodeScalarView(s.unicodeScalars[..<end]))
     }

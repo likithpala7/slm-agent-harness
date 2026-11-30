@@ -5,8 +5,8 @@ A Mac-native agent harness written from scratch in Swift. See `PROJECT_BRIEF.md`
 
 **Status:** M1 in progress (agent loop). Done: M0 (a hand-written Qwen3 that matches the Python oracle
 exactly), M1 units 1–6 (JSON, renderer, tool-call repair, tools and approval policy, backends, the agent loop and
-`harness run`). **M1 gate not yet passed:** the harness works end to end, but Qwen3-1.7B doesn't complete the gate
-task; see `docs/learn/10-agent-loop.md`.
+`harness run`). **M1 gate not yet passed:** the harness works end to end; Qwen3-1.7B now attempts the gate task (official
+history format, Qwen's sampling) but doesn't complete it correctly. See `docs/learn/10-agent-loop.md`.
 
 ```
 make build

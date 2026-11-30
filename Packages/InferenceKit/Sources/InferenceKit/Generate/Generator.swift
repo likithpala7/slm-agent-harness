@@ -5,6 +5,12 @@ public struct GenerateParameters: Sendable {
     public var maxTokens = 256
     public var temperature: Float = 0
     public var topP: Float = 1
+    public var topK = 0
+    /// Subtracted from the logit of every distinct token among the last
+    /// `presenceContext` tokens (prompt included), before log-probs: mlx-lm's
+    /// `make_presence_penalty`. Qwen suggests up to 1.5 against repetition.
+    public var presencePenalty: Float = 0
+    public var presenceContext = 20
     public var seed: UInt64 = 0
     /// Prompt tokens per forward call during prefill. Bounds the peak memory of
     /// attention over a long prompt; mlx-lm's default.
@@ -73,16 +79,19 @@ public struct Generator: @unchecked Sendable {
     ///
     /// `onText` receives each completed piece of text as it's produced; return
     /// false to stop early. `cache` is filled in place, so a caller can keep it
-    /// for the next turn; by default a fresh one is used.
+    /// for the next turn; by default a fresh one is used. `context`: tokens
+    /// already in `cache` before `prompt`, needed only for the presence
+    /// penalty's window (which spans the whole context, not just `prompt`).
     @discardableResult
     public func generate(
         prompt: [Int], parameters p: GenerateParameters = .init(),
-        cache: [KVCache]? = nil,
+        cache: [KVCache]? = nil, context: [Int] = [],
         onText: (String) -> Bool = { _ in true }
     ) -> GenerationResult {
         precondition(!prompt.isEmpty, "empty prompt")
         let cache = cache ?? .make(for: model.config)
-        var sampler = Sampler(temperature: p.temperature, topP: p.topP, seed: p.seed)
+        var sampler = Sampler(temperature: p.temperature, topP: p.topP, topK: p.topK, seed: p.seed)
+        var recent = Array((context + prompt).suffix(p.presenceContext))
         var detokenizer = StreamingDetokenizer(tokenizer: tokenizer)
         var result = GenerationResult(promptTokens: prompt.count)
         let clock = ContinuousClock()
@@ -101,7 +110,9 @@ public struct Generator: @unchecked Sendable {
 
         var input = Self.batch(rest)  // the last prompt token
         while true {
-            let token = step(input, cache: cache, sampler: &sampler)
+            let penalty = p.presencePenalty == 0 ? nil : (tokens: recent, amount: p.presencePenalty)
+            let token = step(input, cache: cache, sampler: &sampler, presencePenalty: penalty)
+            if p.presencePenalty != 0 { recent = Array((recent + [token]).suffix(p.presenceContext)) }
             if result.tokens.isEmpty { result.timeToFirstToken = clock.now - start }
             result.tokens.append(token)
 
@@ -131,8 +142,16 @@ public struct Generator: @unchecked Sendable {
     }
 
     /// One forward call on `input` ([1, L]); samples from the last position.
-    func step(_ input: MLXArray, cache: [KVCache], sampler: inout Sampler) -> Int {
-        let logits = model(input, cache: cache)[0..., -1, 0...]  // [1, V]
+    func step(
+        _ input: MLXArray, cache: [KVCache], sampler: inout Sampler, presencePenalty: (tokens: [Int], amount: Float)? = nil
+    ) -> Int {
+        var logits = model(input, cache: cache)[0..., -1, 0...]  // [1, V]
+        if let (tokens, amount) = presencePenalty, !tokens.isEmpty {
+            // Each distinct token once, like mlx-lm's `logits[:, tokens] -= penalty`
+            // (a gather and a scatter: repeats get the same single subtraction).
+            let idx = MLXArray(tokens.map(Int32.init))
+            logits[0..., idx] = logits[0..., idx] - MLXArray(amount).asType(logits.dtype)
+        }
         // Log-probabilities in bf16, as mlx-lm computes them. The rounding of
         // this subtraction can turn near-ties into exact ties, which decides
         // greedy picks, so it must match.

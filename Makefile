@@ -14,7 +14,7 @@ XCB     := DEVELOPER_DIR=$(XCODE) xcodebuild -quiet -jobs $(JOBS) \
 
 PY := oracle/.venv/bin/python
 
-.PHONY: build spike generate test test-agent test-inference models fixtures
+.PHONY: build spike generate serve test test-agent test-inference test-backend models fixtures
 
 models:
 	grep -v '^#' oracle/models.txt | while read repo rev dir; do \
@@ -37,7 +37,7 @@ spike: build
 generate: build
 	$(HARNESS) generate "$(PROMPT)" $(ARGS)
 
-test: test-agent test-inference
+test: test-agent test-inference test-backend
 
 # Plain SwiftPM (no Metal needed), but with Xcode's toolchain: the Command Line
 # Tools' copy of Swift 6.4.2 can't find the Swift Testing macro plug-in here.
@@ -46,3 +46,19 @@ test-agent:
 
 test-inference:
 	cd Packages/InferenceKit && $(XCB) -scheme InferenceKit -parallel-testing-enabled NO test
+
+test-backend:
+	cd Packages/LocalBackend && $(XCB) -scheme LocalBackend -parallel-testing-enabled NO test
+
+# The optional mlx_lm.server backend (dev venv). Stop the harness's own model
+# first: only one model should be in memory on 8 GB.
+#   make serve MODEL=models/Qwen3-0.6B-4bit PORT=8080
+MODEL ?= models/Qwen3-1.7B-4bit
+PORT  ?= 8080
+# --chat-template replaces the model's template, which we never use (the harness
+# renders its own prompt). The point: with no "<tool_call>" in it, mlx-lm 0.32.2
+# doesn't load a tool parser, and stops cutting tool calls out of /v1/completions
+# output. See docs/decisions/0003-mlx-lm-server.md.
+serve:
+	$(PY) -m mlx_lm server --model $(MODEL) --port $(PORT) \
+	  --chat-template '{% for m in messages %}{{ m.content }}{% endfor %}'

@@ -1,0 +1,20 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  agentkit:
+    # AgentKit (agent loop, tools, parser, repair, workflows) has no MLX dependency,
+    # so its tests run on a plain macOS runner: no GPU, no model download.
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version
+      - name: AgentKit tests
+        working-directory: Packages/AgentKit
+        run: swift test

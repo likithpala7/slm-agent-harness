@@ -26,7 +26,10 @@ struct AgentOptions: ParsableArguments {
     @Flag(help: "Let the model reason in a <think> block each turn (more tokens; local backend only).")
     var thinking = false
 
-    @Option(help: "Comma-separated tools to offer (default: all of read_file, list_dir, search_files, edit_file, write_file, run_shell).")
+    @Option(help: "Which tools to offer: full (all six), qa (read_file, list_dir, search_files), edit (adds edit_file, write_file).")
+    var profile = "full"
+
+    @Option(help: "Comma-separated tools to offer instead of a profile (any of read_file, list_dir, search_files, edit_file, write_file, run_shell).")
     var tools: String?
 
     @Option(name: .customLong("context-budget"), help: "Prompt plus reply, in tokens; old tool results are compacted to stay under it. 0 is no limit.")
@@ -65,6 +68,9 @@ struct AgentOptions: ParsableArguments {
         if let temp, temp < 0 { throw ValidationError("--temp must be >= 0") }
         if let topP, !(topP > 0 && topP <= 1) { throw ValidationError("--top-p must be in (0, 1]") }
         if let topK, topK < 0 { throw ValidationError("--top-k must be >= 0") }
+        guard ToolRegistry.profiles[profile] != nil else {
+            throw ValidationError("--profile must be one of: qa, edit, full")
+        }
         if let tools {
             let unknown = toolNames(tools).filter { !ToolRegistry.builtinNames.contains($0) }
             guard unknown.isEmpty else { throw ValidationError("unknown tools: \(unknown.joined(separator: ", "))") }
@@ -127,7 +133,7 @@ struct AgentOptions: ParsableArguments {
                 throw ValidationError("can't read --system-file \(systemFile)")
             }
         }
-        let registry = ToolRegistry.builtin(workspace: ws, approver: approver, only: tools.map(toolNames))
+        let registry = ToolRegistry.builtin(workspace: ws, approver: approver, only: tools.map(toolNames) ?? ToolRegistry.profiles[profile])
         let loop = AgentLoop(backend: backend, tools: registry, config: config)
 
         let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
@@ -141,7 +147,7 @@ struct AgentOptions: ParsableArguments {
         let o = generationOptions
         return "temp \(o.temperature), top-p \(o.topP), top-k \(o.topK), presence \(o.presencePenalty), seed \(seed), "
             + "history \(history)\(thinking ? ", thinking" : "")\(noRepeatGuard ? ", no repeat guard" : "")\(noAnswerOnly ? ", no answer-only" : "")\(noHoldWrites ? ", no hold-writes" : "")"
-            + (tools.map { ", tools \($0)" } ?? "") + (contextBudget > 0 ? ", context budget \(contextBudget)" : ", no context budget")
+            + (tools.map { ", tools \($0)" } ?? ", profile \(profile)") + (contextBudget > 0 ? ", context budget \(contextBudget)" : ", no context budget")
             + (systemFile.map { ", system prompt from \($0)" } ?? "")
     }
 }

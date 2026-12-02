@@ -80,7 +80,7 @@ public struct AgentLoop: Sendable {
     public func newTranscript() -> Transcript {
         let root = tools.workspace.root
         let system = config.systemPrompt.map { $0.replacingOccurrences(of: "{workspace}", with: root) }
-            ?? AgentPrompt.system(workspace: root)
+            ?? AgentPrompt.system(tools: tools.schemas.map(\.name))
         return Transcript(system: system, tools: tools.schemas, thinking: config.thinking, history: config.history)
     }
 

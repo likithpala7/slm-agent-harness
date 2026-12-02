@@ -112,7 +112,7 @@ struct AgentLoopTests {
         let loop = AgentLoop(backend: ScriptedBackend(), tools: .builtin(workspace: t.workspace, approver: DenyAll()), config: config)
         #expect(loop.newTranscript().system == "You work in \(t.workspace.root). Be brief.")
         #expect(AgentLoop(backend: ScriptedBackend(), tools: .builtin(workspace: t.workspace, approver: DenyAll()))
-            .newTranscript().system == AgentPrompt.system(workspace: t.workspace.root))
+            .newTranscript().system == AgentPrompt.system(tools: ToolRegistry.builtinNames))
     }
 
     // MARK: - Repeat guard

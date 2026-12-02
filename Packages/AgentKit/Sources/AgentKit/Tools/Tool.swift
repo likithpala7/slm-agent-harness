@@ -107,6 +107,13 @@ public struct ToolRegistry: Sendable {
 
     public static let builtinNames = ["read_file", "list_dir", "search_files", "edit_file", "write_file", "run_shell"]
 
+    /// Tool sets for the scope's modes (decision 0005): `--profile`.
+    public static let profiles: [String: [String]] = [
+        "qa": ["read_file", "list_dir", "search_files"],
+        "edit": ["read_file", "list_dir", "search_files", "edit_file", "write_file"],
+        "full": builtinNames,
+    ]
+
     /// Tools that change a file's contents; their content is typically based on
     /// what was read (the loop's hold rule, allowlists by path).
     public static let fileWriters: Set<String> = ["write_file", "edit_file"]

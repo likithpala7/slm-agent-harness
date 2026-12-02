@@ -159,6 +159,8 @@ def main():
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--split", choices=["tune", "check", "all"], default="all")
     ap.add_argument("--mode", choices=["qa", "edit", "workflow", "all"], default="all")
+    ap.add_argument("--profiles", action="store_true",
+                    help="give each task its mode's tool profile (qa -> qa, edit and workflow -> edit); measured worse, see experiments/2026-12-03-tool-profiles")
     ap.add_argument("--tasks", help="comma-separated task ids (default: all in the split)")
     ap.add_argument("harness_args", nargs="*", help="after --: extra `harness chat` flags")
     a = ap.parse_args()
@@ -180,7 +182,8 @@ def main():
     with out_path.open("w") as out:
         for task in tasks:
             for seed in range(a.seeds):
-                r = run_one(task, seed, a.label, a.harness_args)
+                profile = ["--profile", "qa" if task["mode"] == "qa" else "edit"] if a.profiles else []
+                r = run_one(task, seed, a.label, profile + a.harness_args)
                 r.update({"label": a.label, "task": task["id"], "mode": task["mode"], "split": task["split"], "seed": seed,
                           "harness_args": a.harness_args})
                 rows.append(r)

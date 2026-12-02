@@ -345,6 +345,15 @@ struct EditFileTests {
         #expect(asked.first?.detail.contains("-The quick brown fox jumps over teh lazy dog.\n+The quick brown fox jumps over the lazy dog.") == true)
     }
 
+    /// From the scoped baseline: "a + b" -> "a + b" was reported as done.
+    @Test func noOpEditIsAnError() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "a + b")
+        let (r, asked) = await edit(t, ["path": "a.txt", "old_text": "a + b", "new_text": "a + b"])
+        #expect(r.content == "Error: old_text and new_text are the same, so nothing would change. Put the changed text in new_text")
+        #expect(asked.isEmpty)
+    }
+
     @Test func refusesAmbiguousOrMissingText() async throws {
         let t = try TempWorkspace()
         try t.write("a.txt", "one two one\nTwo\n")

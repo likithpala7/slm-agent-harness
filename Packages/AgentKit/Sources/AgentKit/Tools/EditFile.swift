@@ -21,6 +21,11 @@ public struct EditFile: Tool {
         let oldText = arguments["old_text"]?.stringValue ?? ""
         let newText = arguments["new_text"]?.stringValue ?? ""
         guard !oldText.isEmpty else { throw ToolError("old_text is empty; give the exact text to replace (use write_file for a new file)") }
+        // Seen in the eval: old_text == new_text, reported as "nothing written",
+        // and the model then said the rename was done.
+        guard oldText != newText else {
+            throw ToolError("old_text and new_text are the same, so nothing would change. Put the changed text in new_text")
+        }
         let path = try workspace.resolve(given)
         var isDirectory = false
         _ = Workspace.exists(path, isDirectory: &isDirectory)

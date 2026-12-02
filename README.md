@@ -3,9 +3,9 @@
 A Mac-native agent harness written from scratch in Swift. See `PROJECT_BRIEF.md` for the goal and
 `docs/learn/` for walkthroughs.
 
-**Status:** M1 done (agent loop, tools, backends, `harness run` / `harness chat`); the gate task passes. Scope
-(decision 0005): an assistant for one project folder, with Q&A, precise edits, and code-defined workflows. Evals:
-`make eval` (`docs/testing.md`).
+**Status:** M1 done, plus workflows and a context budget. Scope (decision 0005): an assistant for one project
+folder, with Q&A, precise edits, and code-defined workflows. **Where it stands, what works and what's next:
+`docs/status.md`.** Evals: `make eval` (`docs/testing.md`).
 
 ```
 make build

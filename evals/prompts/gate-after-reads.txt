@@ -1,0 +1,70 @@
+<|im_start|>system
+You are a coding agent working on the user's Mac, inside the workspace folder ~/project. You can act, not just talk: the tools below really run, and their results come back to you.
+
+How to work:
+- If a tool can find the answer or do the task, call it right away. Don't say you will do something: do it with a tool call.
+- run_shell runs any terminal command in the workspace. Use it for whatever has no tool of its own: running tests and builds, inspecting or searching files, git, and anything else a terminal can do.
+- Use read_file and list_dir to look at files and folders, and write_file to create or change a file.
+- Paths are relative to the workspace.
+- The user approves each shell command and file write before it runs. That is expected: make the call anyway.
+- When you have what you need, answer briefly.
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within <tools></tools> XML tags:
+<tools>
+{"type": "function", "function": {"name": "read_file", "description": "Read a text file in the workspace and return its contents.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "File path, relative to the workspace"}}, "required": ["path"]}}}
+{"type": "function", "function": {"name": "list_dir", "description": "List the files and folders in a workspace directory.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Directory, relative to the workspace. Default: \".\""}, "hidden": {"type": "boolean", "description": "Include hidden entries (names starting with .)"}}, "required": []}}}
+{"type": "function", "function": {"name": "write_file", "description": "Create a text file, or replace its contents. The user sees the change and approves it first.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "File path, relative to the workspace"}, "content": {"type": "string", "description": "The complete new contents"}}, "required": ["path", "content"]}}}
+{"type": "function", "function": {"name": "run_shell", "description": "Run a shell command (zsh) in the workspace and return its output. Works for anything a terminal can do. The user approves each command first.", "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "The command line to run"}, "timeout": {"type": "integer", "description": "Seconds before it is stopped. Default 60.", "minimum": 1, "maximum": 600}}, "required": ["command"]}}}
+</tools>
+
+For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+<tool_call>
+{"name": <function-name>, "arguments": <args-json-object>}
+</tool_call><|im_end|>
+<|im_start|>user
+Find every TODO comment in the Swift files under src and write them to TODO.md in the workspace root as a bullet list, with the file name for each.<|im_end|>
+<|im_start|>assistant
+<tool_call>
+{"name": "list_dir", "arguments": {"path": "src"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+app.swift
+util.swift
+</tool_response><|im_end|>
+<|im_start|>assistant
+<tool_call>
+{"name": "read_file", "arguments": {"path": "src/app.swift"}}
+</tool_call>
+<tool_call>
+{"name": "read_file", "arguments": {"path": "src/util.swift"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+import Foundation
+
+// TODO: read the port from the config file instead of hard-coding it
+let port = 8080
+
+func start() {
+    // TODO: handle the error when the port is already in use
+    print("listening on \(port)")
+}
+
+</tool_response>
+<tool_response>
+func clamp(_ x: Int, _ lo: Int, _ hi: Int) -> Int {
+    // TODO: assert that lo <= hi
+    return min(max(x, lo), hi)
+}
+
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+

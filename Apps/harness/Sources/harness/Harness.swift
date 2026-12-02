@@ -15,7 +15,10 @@ struct Generate: AsyncParsableCommand {
         discussion: "Text streams to stdout; speed and memory go to stderr.")
 
     @Argument(help: "The prompt. Sent as one user chat turn unless --raw is given.")
-    var prompt: String
+    var prompt: String?
+
+    @Option(help: "Read the prompt from this file, byte for byte (the shell's $(cat ...) drops trailing newlines).")
+    var file: String?
 
     @Option(help: "Model directory.")
     var model = "models/Qwen3-1.7B-4bit"
@@ -47,6 +50,7 @@ struct Generate: AsyncParsableCommand {
     var raw = false
 
     func validate() throws {
+        guard (prompt == nil) != (file == nil) else { throw ValidationError("give a prompt or --file, not both") }
         guard temp >= 0 else { throw ValidationError("--temp must be >= 0") }
         guard topP > 0 && topP <= 1 else { throw ValidationError("--top-p must be in (0, 1]") }
         guard maxTokens > 0 else { throw ValidationError("--max-tokens must be > 0") }
@@ -61,7 +65,13 @@ struct Generate: AsyncParsableCommand {
         let g = try await Generator.load(from: dir)
         let loadTime = ContinuousClock.now - loadStart
 
-        let text = raw ? prompt : ChatPrompt.qwen3(user: prompt, system: system, thinking: thinking)
+        let input: String
+        if let file {
+            do { input = try String(contentsOfFile: file, encoding: .utf8) } catch { throw ValidationError("can't read \(file)") }
+        } else {
+            input = prompt!
+        }
+        let text = raw ? input : ChatPrompt.qwen3(user: input, system: system, thinking: thinking)
         var params = GenerateParameters()
         params.maxTokens = maxTokens
         params.temperature = temp

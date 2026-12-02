@@ -43,6 +43,18 @@ Things to vary (`harness run --help` lists all):
 
 Write your own small tasks too. Keep them **unambiguous**: "write TODO.md" was read as `src/TODO.md` 42 times out of 43.
 
+### Prompting the model directly
+To see how the model reacts to a prompt you write, without the agent loop around it:
+```
+./build/Build/Products/Release/harness generate "Explain what a KV cache is in two sentences."     # one chat turn
+./build/Build/Products/Release/harness generate --system "Answer in French." "What is 2+2?"
+./build/Build/Products/Release/harness generate --raw --file evals/prompts/gate-after-reads.txt   # agent prompt, exact
+oracle/.venv/bin/python -m mlx_lm chat --model models/Qwen3-1.7B-4bit                              # back-and-forth chat
+```
+`evals/prompts/` has editable agent prompts in the exact format `harness run` sends, including the step where the gate
+task goes wrong, and ideas for what to change (`evals/prompts/README.md`). `mlx_lm chat` is the Python reference's
+chat: the same model, multi-turn, but with no tools, and thinking on by default.
+
 ## 3. The gate eval: a pass rate instead of one run
 ```
 make gate LABEL=baseline SEEDS=10                              # current defaults

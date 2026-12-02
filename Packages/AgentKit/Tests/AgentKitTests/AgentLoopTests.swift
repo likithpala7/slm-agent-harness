@@ -87,6 +87,32 @@ struct AgentLoopTests {
         #expect(p2.contains("<|im_start|>assistant\n<tool_call>"))  // the reply, without its empty think block
     }
 
+    /// A conversation continues: the second message sees the first exchange.
+    @Test func sendContinuesAConversation() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "A")
+        let backend = ScriptedBackend("Hello! How can I help?", call("read_file", "{\"path\": \"a.txt\"}"), "It says A.")
+        let loop = AgentLoop(backend: backend, tools: .builtin(workspace: t.workspace, approver: DenyAll()))
+        let first = await loop.send("hi", in: loop.newTranscript()) { _ in }
+        #expect(first.outcome == .answered("Hello! How can I help?"))
+        let second = await loop.send("read a.txt", in: first.transcript) { _ in }
+        #expect(second.outcome == .answered("It says A."))
+        // The model saw: hi, its greeting, the new message.
+        let seen = backend.seen[1].messages
+        #expect(seen.count == 3 && seen[0] == .user("hi") && seen[2] == .user("read a.txt"))
+        #expect(second.transcript.messages.count == 6)  // hi, greeting, read a.txt, call, result, answer
+    }
+
+    @Test func systemPromptCanBeReplaced() throws {
+        let t = try TempWorkspace()
+        var config = AgentLoop.Config()
+        config.systemPrompt = "You work in {workspace}. Be brief."
+        let loop = AgentLoop(backend: ScriptedBackend(), tools: .builtin(workspace: t.workspace, approver: DenyAll()), config: config)
+        #expect(loop.newTranscript().system == "You work in \(t.workspace.root). Be brief.")
+        #expect(AgentLoop(backend: ScriptedBackend(), tools: .builtin(workspace: t.workspace, approver: DenyAll()))
+            .newTranscript().system == AgentPrompt.system(workspace: t.workspace.root))
+    }
+
     @Test func invalidCallGetsOneRepromptThenTheRunStops() async throws {
         let t = try TempWorkspace()
         let bad = "<tool_call>\n{'name': 'read_file'}\n</tool_call>"

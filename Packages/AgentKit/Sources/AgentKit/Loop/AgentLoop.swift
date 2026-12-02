@@ -26,6 +26,9 @@ public struct AgentLoop: Sendable {
         /// Official by default: as-generated history made the 1.7B loop in 20 of
         /// 20 gate runs (decision 0002, revised 2026-11-30).
         public var history = HistoryFormat.official
+        /// Replaces `AgentPrompt.system` (e.g. to try other wording).
+        /// `{workspace}` in it becomes the workspace path.
+        public var systemPrompt: String?
         public init() {}
     }
 
@@ -49,14 +52,28 @@ public struct AgentLoop: Sendable {
         "You said what you would do, but made no tool call, so nothing happened. "
         + "Make the tool call now, or give your final answer."
 
+    /// An empty conversation with this loop's system prompt, tools and formats.
+    public func newTranscript() -> Transcript {
+        let root = tools.workspace.root
+        let system = config.systemPrompt.map { $0.replacingOccurrences(of: "{workspace}", with: root) }
+            ?? AgentPrompt.system(workspace: root)
+        return Transcript(system: system, tools: tools.schemas, thinking: config.thinking, history: config.history)
+    }
+
+    /// One task in a fresh conversation.
     public func run(_ task: String, onEvent: @escaping @Sendable (AgentEvent) -> Void) async -> Result {
+        await send(task, in: newTranscript(), onEvent: onEvent)
+    }
+
+    /// Adds `message` as a user turn to an existing conversation (from
+    /// `newTranscript()` or an earlier `Result.transcript`) and runs the loop
+    /// until the model answers. `harness chat` calls this once per message.
+    public func send(_ message: String, in conversation: Transcript, onEvent: @escaping @Sendable (AgentEvent) -> Void) async -> Result {
         let start = ContinuousClock.now
         var stats = RunStats()
-        var transcript = Transcript(
-            system: AgentPrompt.system(workspace: tools.workspace.root), tools: tools.schemas, thinking: config.thinking,
-            history: config.history)
-        transcript.append(.user(task))
-        onEvent(.runStarted(task: task, backend: backend.name, workspace: tools.workspace.root, tools: tools.schemas.map(\.name)))
+        var transcript = conversation
+        transcript.append(.user(message))
+        onEvent(.runStarted(task: message, backend: backend.name, workspace: tools.workspace.root, tools: tools.schemas.map(\.name)))
 
         func finish(_ outcome: Outcome) -> Result {
             stats.seconds = (ContinuousClock.now - start).seconds

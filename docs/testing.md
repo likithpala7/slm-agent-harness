@@ -1,6 +1,6 @@
 # Testing the harness yourself
 
-Four levels, from "is the code right" to "does a small model succeed as an agent". All commands run from the repo
+From "is the code right" to "does a small model succeed as an agent". All commands run from the repo
 root. Close Chrome before the model-heavy ones: two models, or a model plus a big browser, push an 8 GB Mac into swap.
 
 ## 1. Unit and golden tests: is the code right?
@@ -19,7 +19,44 @@ make serve MODEL=models/Qwen3-0.6B-4bit                  # terminal 1
 HARNESS_SERVER=http://127.0.0.1:8080 make test-agent     # terminal 2
 ```
 
-## 2. Try the agent by hand
+## 2. Talk to the agent: `harness chat`
+```
+make build
+./build/Build/Products/Release/harness chat --workspace .
+```
+A conversation in the terminal, through the real harness: the same agent loop, tools, approvals and backend as
+`harness run`, with the conversation kept between messages. You see the model's output as it streams (reasoning
+dimmed), every tool call (`→`) and result (`←`), an approval prompt for writes and shell commands, and after each
+reply a line like `[3 steps · 2 calls · 41 tokens out, 88% of prompt reused · 4.1 s]`.
+
+Commands inside the chat:
+
+| Command | Shows |
+|---|---|
+| `/prompt` | the exact text the model will see next: system prompt, tool schemas, the whole conversation |
+| `/history` | the conversation, one line per message |
+| `/tools` | the tools and their schemas |
+| `/stats` | totals: model turns, tool calls, tokens, cache reuse, current conversation size |
+| `/trace` | where the session's JSONL trace is (read it with `make trace TRACE=...`) |
+| `/reset` | a new conversation, without reloading the model |
+| `/quit` | leave (also Ctrl-D). Ctrl-C stops a reply in progress |
+
+All of `harness run`'s flags work (`--thinking`, `--history`, `--temp`, `--model`, `--server`, ...), plus
+**`--system-file`** to try your own system prompt. Start from a copy of `evals/prompts/system-default.txt`, the
+built-in one; `{workspace}` in it becomes the folder path.
+```
+cp evals/prompts/system-default.txt /tmp/my-system.txt     # edit it, then:
+./build/Build/Products/Release/harness chat --workspace . --system-file /tmp/my-system.txt
+```
+
+**Something to try first:** ask it to read a file and summarize it. Today the 1.7B reads the file, then keeps calling
+tools instead of answering. Isolated with `harness generate --raw`: with the built-in system prompt it made another call
+in 4 of 4 tries; with no system prompt it summarized in 2 of 4. The built-in prompt was picked by an experiment that
+graded only the *first* reply (`experiments/2026-11-28-system-prompt/`), which rewards calling tools eagerly. A
+multi-step agent also needs to stop. One added line ("reply in plain text once you have what you need; never repeat a
+call") did not fix it.
+
+## 3. Try one task by hand
 ```
 make build
 make gate-workspace DIR=/tmp/gate-ws
@@ -55,7 +92,7 @@ oracle/.venv/bin/python -m mlx_lm chat --model models/Qwen3-1.7B-4bit           
 task goes wrong, and ideas for what to change (`evals/prompts/README.md`). `mlx_lm chat` is the Python reference's
 chat: the same model, multi-turn, but with no tools, and thinking on by default.
 
-## 3. The gate eval: a pass rate instead of one run
+## 4. The gate eval: a pass rate instead of one run
 ```
 make gate LABEL=baseline SEEDS=10                              # current defaults
 make gate LABEL=as-gen SEEDS=10 ARGS="--history as-generated"  # one change, compared
@@ -74,7 +111,7 @@ About 10–30 s per seed with the 1.7B. Notes on reading the numbers:
   runs in `experiments/` exactly. Patterns should match; exact runs won't.
 - One task is an anecdote. M1.5's 20-task eval is where pass rates become meaningful.
 
-## 4. Reading what happened
+## 5. Reading what happened
 ```
 make trace TRACE=traces/gate-baseline-s0.jsonl              # step by step
 make trace TRACE=traces/gate-baseline-s0.jsonl ARGS=--raw   # plus the model's full output each step
@@ -91,7 +128,7 @@ The raw trace is JSON lines; `jq` works on it too:
 jq -c 'select(.event.callParsed) | .event.callParsed.call | [.name, .arguments]' traces/gate-baseline-s0.jsonl
 ```
 
-## 5. Reproducing the experiments
+## 6. Reproducing the experiments
 Each folder in `experiments/` has a README with the question, setup and results, and a script to rerun it. The
 scripts overwrite the committed `results*.jsonl` (restore them with `git checkout experiments/`).
 

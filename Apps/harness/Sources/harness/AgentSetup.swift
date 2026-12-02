@@ -1,0 +1,115 @@
+import AgentKit
+import ArgumentParser
+import Foundation
+import LocalBackend
+
+/// The flags `harness run` and `harness chat` share, and the agent they build.
+struct AgentOptions: ParsableArguments {
+    @Option(help: "The folder the agent works in. It can't touch anything outside it.")
+    var workspace: String
+
+    @Option(help: "Model directory for the in-process backend.")
+    var model = "models/Qwen3-1.7B-4bit"
+
+    @Option(help: "Use a running mlx_lm.server at this URL instead of loading the model (see `make serve`).")
+    var server: String?
+
+    @Option(name: .customLong("max-steps"), help: "Model turns per message.") var maxSteps = 12
+    @Option(name: .customLong("max-tokens"), help: "Per model turn.") var maxTokens = 1024
+    @Option(help: "Default: Qwen3's recommendation, 0.7 (0.6 with --thinking). 0 is greedy.") var temp: Float?
+    @Option(name: .customLong("top-p"), help: "Default 0.8 (0.95 with --thinking).") var topP: Float?
+    @Option(name: .customLong("top-k"), help: "Default 20. 0 is off.") var topK: Int?
+    @Option(name: .customLong("presence-penalty"), help: "Against repetition; Qwen suggests up to 1.5. Default 0.")
+    var presencePenalty: Float = 0
+    @Option var seed: UInt64 = 0
+
+    @Flag(help: "Let the model reason in a <think> block each turn (more tokens; local backend only).")
+    var thinking = false
+
+    @Option(help: "How earlier turns appear: official (the chat template's rule) or as-generated (append-only).")
+    var history: String = "official"
+
+    @Option(name: .customLong("allow-write"), help: "Approve writes to this workspace-relative path without asking. Repeatable.")
+    var allowWrite: [String] = []
+
+    @Option(name: .customLong("allow-command"), help: "Approve this exact shell command without asking. Repeatable.")
+    var allowCommand: [String] = []
+
+    @Option(name: .customLong("system-file"),
+            help: "Use this file as the system prompt instead of the built-in one; {workspace} becomes the path. Start from evals/prompts/system-default.txt.")
+    var systemFile: String?
+
+    @Option(help: "Trace file (default: traces/<command>-<time>.jsonl).")
+    var trace: String?
+
+    func validate() throws {
+        guard maxSteps > 0, maxTokens > 0 else { throw ValidationError("--max-steps and --max-tokens must be > 0") }
+        if let temp, temp < 0 { throw ValidationError("--temp must be >= 0") }
+        if let topP, !(topP > 0 && topP <= 1) { throw ValidationError("--top-p must be in (0, 1]") }
+        if let topK, topK < 0 { throw ValidationError("--top-k must be >= 0") }
+        guard HistoryFormat(rawValue: history) != nil else {
+            throw ValidationError("--history must be one of: \(HistoryFormat.allCases.map(\.rawValue).joined(separator: ", "))")
+        }
+    }
+
+    var generationOptions: GenerationOptions {
+        var o = GenerationOptions.qwen3(thinking: thinking)
+        o.maxTokens = maxTokens
+        o.seed = seed
+        o.presencePenalty = presencePenalty
+        if let temp { o.temperature = temp }
+        if let topP { o.topP = topP }
+        if let topK { o.topK = topK }
+        return o
+    }
+
+    struct Built {
+        let loop: AgentLoop
+        let trace: TraceWriter
+    }
+
+    /// Loads the backend and wires up tools, approvals and the trace.
+    func build(printer: Printer, traceName: String) async throws -> Built {
+        let ws: Workspace
+        do { ws = try Workspace(root: workspace) } catch { throw ValidationError(error.message) }
+
+        let backend: any ModelBackend
+        if let server {
+            guard let url = URL(string: server) else { throw ValidationError("--server must be a URL") }
+            backend = CompletionsServerBackend(baseURL: url)
+        } else {
+            let dir = URL(filePath: model, relativeTo: URL.currentDirectory()).standardizedFileURL
+            guard FileManager.default.fileExists(atPath: dir.appending(path: "config.json").path) else {
+                throw ValidationError("no model at \(dir.path) (run `make models`, or pass --model)")
+            }
+            backend = try await LocalModelBackend.load(from: dir)
+        }
+
+        let approver = AllowlistApprover(
+            commands: Set(allowCommand), writes: Set(allowWrite), fallback: TerminalApprover(printer: printer))
+        var config = AgentLoop.Config()
+        config.maxSteps = maxSteps
+        config.thinking = thinking
+        config.history = HistoryFormat(rawValue: history)!
+        config.options = generationOptions
+        if let systemFile {
+            do { config.systemPrompt = try String(contentsOfFile: systemFile, encoding: .utf8) } catch {
+                throw ValidationError("can't read --system-file \(systemFile)")
+            }
+        }
+        let loop = AgentLoop(backend: backend, tools: .builtin(workspace: ws, approver: approver), config: config)
+
+        let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
+            .replacingOccurrences(of: ":", with: "")
+        let traceURL = URL(filePath: trace ?? "traces/\(traceName)-\(stamp).jsonl", relativeTo: URL.currentDirectory())
+            .standardizedFileURL
+        return Built(loop: loop, trace: try TraceWriter(url: traceURL))
+    }
+
+    var samplingSummary: String {
+        let o = generationOptions
+        return "temp \(o.temperature), top-p \(o.topP), top-k \(o.topK), presence \(o.presencePenalty), seed \(seed), "
+            + "history \(history)\(thinking ? ", thinking" : "")"
+            + (systemFile.map { ", system prompt from \($0)" } ?? "")
+    }
+}

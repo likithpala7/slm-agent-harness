@@ -13,6 +13,7 @@ sample again, or use `--temp 0` for greedy.
 | File | What it is |
 |---|---|
 | `agent-step1.txt` | The agent's first step: system prompt, the four tools, one user message. Edit the user message. |
+| `system-default.txt` | The built-in system prompt, for `harness chat --system-file` / `harness run --system-file`. Copy it, edit it, pass the copy. |
 | `gate-after-reads.txt` | The gate task after the model listed `src` and read both files: the step where it goes wrong. Today it re-reads `util.swift` and invents a third file instead of writing `TODO.md`. |
 
 ## The format

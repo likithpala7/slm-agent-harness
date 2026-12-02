@@ -2,107 +2,33 @@ import AgentKit
 import ArgumentParser
 import Darwin
 import Foundation
-import LocalBackend
 
 struct Run: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Run the agent on a task in a workspace folder.",
+        abstract: "Run the agent on one task in a workspace folder.",
         discussion: """
             The agent can read and list files in the workspace freely. Writing a file or running a \
             shell command asks you on the terminal first (y/N). Without a terminal, those are denied \
             unless allowed with --allow-write / --allow-command. Ctrl-C stops the run (twice to quit at once).
             Progress goes to stderr, the final answer to stdout, every step to a JSONL trace.
+            For a back-and-forth conversation, use `harness chat`.
             """)
 
     @Argument(help: "What the agent should do.")
     var task: String
 
-    @Option(help: "The folder the agent works in. It can't touch anything outside it.")
-    var workspace: String
-
-    @Option(help: "Model directory for the in-process backend.")
-    var model = "models/Qwen3-1.7B-4bit"
-
-    @Option(help: "Use a running mlx_lm.server at this URL instead of loading the model (see `make serve`).")
-    var server: String?
-
-    @Option(name: .customLong("max-steps")) var maxSteps = 12
-    @Option(name: .customLong("max-tokens"), help: "Per model turn.") var maxTokens = 1024
-    @Option(help: "Default: Qwen3's recommendation, 0.7 (0.6 with --thinking). 0 is greedy.") var temp: Float?
-    @Option(name: .customLong("top-p"), help: "Default 0.8 (0.95 with --thinking).") var topP: Float?
-    @Option(name: .customLong("top-k"), help: "Default 20. 0 is off.") var topK: Int?
-    @Option(name: .customLong("presence-penalty"), help: "Against repetition; Qwen suggests up to 1.5. Default 0.")
-    var presencePenalty: Float = 0
-    @Option var seed: UInt64 = 0
-
-    @Flag(help: "Let the model reason in a <think> block each turn (more tokens; local backend only).")
-    var thinking = false
-
-    @Option(help: "How earlier turns appear: as-generated (append-only) or official (the chat template's rule).")
-    var history: String = "official"
-
-    @Option(name: .customLong("allow-write"), help: "Approve writes to this workspace-relative path without asking. Repeatable.")
-    var allowWrite: [String] = []
-
-    @Option(name: .customLong("allow-command"), help: "Approve this exact shell command without asking. Repeatable.")
-    var allowCommand: [String] = []
-
-    @Option(help: "Trace file (default: traces/run-<time>.jsonl).")
-    var trace: String?
-
-    func validate() throws {
-        guard maxSteps > 0, maxTokens > 0 else { throw ValidationError("--max-steps and --max-tokens must be > 0") }
-        if let temp, temp < 0 { throw ValidationError("--temp must be >= 0") }
-        if let topP, !(topP > 0 && topP <= 1) { throw ValidationError("--top-p must be in (0, 1]") }
-        if let topK, topK < 0 { throw ValidationError("--top-k must be >= 0") }
-    }
+    @OptionGroup var agent: AgentOptions
 
     func run() async throws {
-        let ws: Workspace
-        do { ws = try Workspace(root: workspace) } catch { throw ValidationError(error.message) }
-
         let out = Printer()
-        let backend: any ModelBackend
-        if let server {
-            guard let url = URL(string: server) else { throw ValidationError("--server must be a URL") }
-            backend = CompletionsServerBackend(baseURL: url)
-        } else {
-            let dir = URL(filePath: model, relativeTo: URL.currentDirectory()).standardizedFileURL
-            guard FileManager.default.fileExists(atPath: dir.appending(path: "config.json").path) else {
-                throw ValidationError("no model at \(dir.path) (run `make models`, or pass --model)")
-            }
-            backend = try await LocalModelBackend.load(from: dir)
-        }
-
-        let approver = AllowlistApprover(
-            commands: Set(allowCommand), writes: Set(allowWrite), fallback: TerminalApprover(printer: out))
-        var config = AgentLoop.Config()
-        config.maxSteps = maxSteps
-        config.thinking = thinking
-        guard let format = HistoryFormat(rawValue: history) else {
-            throw ValidationError("--history must be one of: \(HistoryFormat.allCases.map(\.rawValue).joined(separator: ", "))")
-        }
-        config.history = format
-        var options = GenerationOptions.qwen3(thinking: thinking)
-        options.maxTokens = maxTokens
-        options.seed = seed
-        options.presencePenalty = presencePenalty
-        if let temp { options.temperature = temp }
-        if let topP { options.topP = topP }
-        if let topK { options.topK = topK }
-        config.options = options
-        let loop = AgentLoop(backend: backend, tools: .builtin(workspace: ws, approver: approver), config: config)
-
-        let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
-            .replacingOccurrences(of: ":", with: "")
-        let traceURL = URL(filePath: trace ?? "traces/run-\(stamp).jsonl", relativeTo: URL.currentDirectory()).standardizedFileURL
-        let writer = try TraceWriter(url: traceURL)
-        out.line("trace       \(traceURL.path)")
-        out.line("sampling    temp \(options.temperature), top-p \(options.topP), top-k \(options.topK), "
-            + "presence \(options.presencePenalty), seed \(seed), history \(format.rawValue)")
+        let built = try await agent.build(printer: out, traceName: "run")
+        out.line("trace       \(built.trace.url.path)")
+        out.line("sampling    \(agent.samplingSummary)")
 
         // Ctrl-C cancels the run: generation stops, a running command's whole
         // process group is stopped. A second Ctrl-C quits immediately.
+        let loop = built.loop
+        let writer = built.trace
         let runTask = Task { await loop.run(task) { event in writer.write(event); out.show(event) } }
         signal(SIGINT, SIG_IGN)
         let interrupts = DispatchSource.makeSignalSource(signal: SIGINT)
@@ -160,6 +86,12 @@ final class Printer: @unchecked Sendable {
     private let lock = NSLock()
     private let color = isatty(2) == 1
     private var midLine = false
+    /// `harness chat`: the model's text in normal weight (its `<think>` part
+    /// dimmed), no per-run headers, a one-line summary after each reply.
+    let chat: Bool
+    private var inThink = false
+
+    init(chat: Bool = false) { self.chat = chat }
 
     private func dim(_ s: String) -> String { color ? "\u{1B}[2m\(s)\u{1B}[0m" : s }
     private func bold(_ s: String) -> String { color ? "\u{1B}[1m\(s)\u{1B}[0m" : s }
@@ -191,14 +123,39 @@ final class Printer: @unchecked Sendable {
     func show(_ event: AgentEvent) {
         switch event {
         case .runStarted(_, let backend, let workspace, _):
-            line("workspace   \(workspace)\nbackend     \(backend)")
+            if !chat { line("workspace   \(workspace)\nbackend     \(backend)") }
         case .stepStarted(let step, _):
-            line("\n" + bold("── step \(step) ──"))
+            if chat {
+                if step > 1 { line("") }
+            } else {
+                line("\n" + bold("── step \(step) ──"))
+            }
+        case .modelText(_, let text) where chat:
+            lock.withLock {
+                // Dim the reasoning, show the rest plainly. Tags arrive as whole tokens.
+                var rest = Substring(text)
+                while !rest.isEmpty {
+                    let tag = inThink ? "</think>" : "<think>"
+                    if let r = rest.range(of: tag) {
+                        let before = String(rest[..<r.lowerBound])
+                        write(inThink ? dim(before + tag) : before + dim(tag))
+                        inThink.toggle()
+                        rest = rest[r.upperBound...]
+                    } else {
+                        write(inThink ? dim(String(rest)) : String(rest))
+                        rest = ""
+                    }
+                }
+                midLine = !text.hasSuffix("\n")
+            }
         case .modelText(_, let text):
             lock.withLock {
                 write(dim(text))
                 midLine = !text.hasSuffix("\n")
             }
+        case .modelFinished(_, let c) where chat:
+            lock.withLock { inThink = false }
+            if c.finish == .tokenLimit { line(dim("   [stopped at --max-tokens]")) }
         case .modelFinished(_, let c):
             let u = c.usage
             line(dim("   [\(u.generatedTokens) tokens, \(String(format: "%.0f", u.decodeTokensPerSecond)) tok/s, "
@@ -219,6 +176,15 @@ final class Printer: @unchecked Sendable {
             line("← \(r.status.rawValue): \(first.prefix(100))" + dim(r.content.count > first.count ? "  … \(r.content.count) chars" : ""))
         case .loopMessage(_, let kind, _):
             line("↻ \(kind): asked the model to act instead of announcing")
+        case .runFinished(let outcome, let s) where chat:
+            let reuse = s.promptTokens > 0 ? Int(100 * Double(s.reusedPromptTokens) / Double(s.promptTokens)) : 0
+            var parts = ["\(s.steps) step\(s.steps == 1 ? "" : "s")"]
+            if s.calls > 0 { parts.append("\(s.calls) call\(s.calls == 1 ? "" : "s")") }
+            if s.repaired + s.invalid + s.denied > 0 { parts.append("repaired \(s.repaired), invalid \(s.invalid), denied \(s.denied)") }
+            parts.append("\(s.generatedTokens) tokens out, \(reuse)% of prompt reused")
+            parts.append(String(format: "%.1f s", s.seconds))
+            if case .answered = outcome {} else { parts.insert(Self.describe(outcome), at: 0) }
+            line(dim("  [" + parts.joined(separator: " · ") + "]"))
         case .runFinished(let outcome, let s):
             let reuse = s.promptTokens > 0 ? Int(100 * Double(s.reusedPromptTokens) / Double(s.promptTokens)) : 0
             line("\n" + bold("── done: \(Self.describe(outcome)) ──"))

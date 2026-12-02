@@ -6,7 +6,7 @@ import InferenceKit
 struct Harness: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Local agent harness.",
-        subcommands: [Run.self, Generate.self, Spike.self])
+        subcommands: [Chat.self, Run.self, Generate.self, Spike.self])
 }
 
 struct Generate: AsyncParsableCommand {

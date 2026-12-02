@@ -64,7 +64,7 @@ struct WorkspaceTests {
         #expect(throws: ToolError("paths are relative to the workspace; \"~\" is not supported (got \"~/.ssh\")")) {
             try ws.resolve("~/.ssh")
         }
-        #expect(throws: ToolError("\"nope.txt\" does not exist")) { try ws.resolve("nope.txt") }
+        #expect(throws: ToolError("\"nope.txt\" does not exist. \".\" contains: src/")) { try ws.resolve("nope.txt") }
     }
 
     @Test func followsSymlinksBeforeDeciding() throws {
@@ -82,6 +82,21 @@ struct WorkspaceTests {
         #expect(throws: ToolError("\"dangling\" goes through a broken symlink; it can't be used")) {
             try ws.resolve("dangling", mustExist: false)
         }
+    }
+
+    /// A missing path says what the closest existing folder holds, so the model
+    /// can correct itself ("src" when the folder is "Sources").
+    @Test func missingPathSuggestsWhatExists() throws {
+        let t = try TempWorkspace()
+        try t.write("Sources/App/main.swift", "x")
+        try t.write("README.md", "x")
+        let ws = t.workspace
+        #expect(throws: ToolError("\"src\" does not exist. \".\" contains: README.md, Sources/")) { try ws.resolve("src") }
+        #expect(throws: ToolError("\"Sources/Lib/a.swift\" does not exist. \"Sources\" contains: App/")) {
+            try ws.resolve("Sources/Lib/a.swift")
+        }
+        // Never lists anything outside the workspace: no hint at all there.
+        #expect(throws: ToolError("\"/nonexistent-dir/x\" does not exist")) { try ws.resolve("/nonexistent-dir/x") }
     }
 
     @Test func newPathsMustStayInside() throws {

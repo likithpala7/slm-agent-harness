@@ -179,7 +179,7 @@ struct ToolCallParserTests {
          "Expected a JSON object with a \"name\" string and an \"arguments\" object"),
         ("{\"name\": \"read_file\", \"arguments\": [\"a\"]}", .badShape, "\"arguments\" must be a JSON object"),
         ("{\"name\": \"cat\", \"arguments\": {\"path\": \"a\"}}", .unknownTool,
-         "There is no tool named \"cat\". Available tools: read_file, run_shell, write_files"),
+         "There is no tool named \"cat\". Available tools: read_file, run_shell, write_files. If none of them fits, don't call a tool: answer the user in plain text"),
         ("{\"name\": \"read_file\", \"arguments\": {\"file\": \"a\"}}", .invalidArguments,
          "Invalid arguments for read_file: unknown argument 'file' (known: path); missing required argument 'path'"),
         ("{\"name\": \"run_shell\", \"arguments\": {\"command\": \"ls\", \"timeout\": 0, \"mode\": \"slow\"}}", .invalidArguments,

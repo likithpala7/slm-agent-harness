@@ -25,6 +25,11 @@ public struct AgentLoop: Sendable {
         /// results: that's the re-prompt (repair ladder rung 5). If the next
         /// step's calls are all invalid again, the run stops.
         public var allowedConsecutiveInvalidSteps = 1
+        /// After too many stuck steps (every call invalid or blocked), run one
+        /// more turn with tool calls made impossible and take its text as the
+        /// answer, instead of ending with no answer at all. A message the model
+        /// could ignore (the repeat guard's) wasn't enough; this is enforced.
+        public var answerOnlyWhenStuck = true
         /// "Let me read the file." with no tool call would end the run with that
         /// as the answer. One nudge per run asks the model to act instead.
         public var maxNudges = 1
@@ -53,6 +58,10 @@ public struct AgentLoop: Sendable {
         public var stats: RunStats
         public var transcript: Transcript
     }
+
+    static let answerOnlyText =
+        "Stop calling tools now: the last calls could not help. "
+        + "Answer the user directly in plain text, using what the results above already tell you."
 
     static let nudgeText =
         "You said what you would do, but made no tool call, so nothing happened. "
@@ -87,18 +96,26 @@ public struct AgentLoop: Sendable {
             return Result(outcome: outcome, stats: stats, transcript: transcript)
         }
 
-        var invalidStreak = 0
+        var stuckStreak = 0
+        var answerOnly = false
         // Calls already made in this run, by tool name + arguments, and how they went.
         var previous: [String: ToolResult.Status] = [:]
-        for step in 1...config.maxSteps {
+        var step = 0
+        while true {
+            step += 1
+            // The answer-only turn may run one step past the limit: a run that got
+            // stuck on its last step still ends with an answer.
+            if step > config.maxSteps && !answerOnly { return finish(.stepLimit) }
             if Task.isCancelled { return finish(.cancelled) }
             stats.steps = step
             onEvent(.stepStarted(step: step, promptSHA256: Self.sha256(Qwen3Renderer.render(transcript).text)))
 
             // 1. The model's turn.
+            var options = config.options
+            options.forbidToolCalls = answerOnly
             var completion: Completion?
             do {
-                for try await event in backend.complete(transcript, options: config.options) {
+                for try await event in backend.complete(transcript, options: options) {
                     switch event {
                     case .text(let t): onEvent(.modelText(step: step, text: t))
                     case .done(let c): completion = c
@@ -116,6 +133,13 @@ public struct AgentLoop: Sendable {
             // 2. Calls, from the raw text.
             let parsed = ToolCallParser.parse(completion.raw, tools: tools.schemas, hitTokenLimit: completion.finish == .tokenLimit)
             transcript.append(.assistant(parsed.turn))
+            if answerOnly {
+                // Whatever it wrote is the answer; calls are not run. (The model can
+                // still spell a call out in plain characters; then that's the answer.)
+                let text = parsed.content.isEmpty ? completion.raw.trimmingWhitespace : parsed.content
+                if text.isEmpty && completion.finish == .tokenLimit { return finish(.outOfTokens) }
+                return finish(.answered(text))
+            }
             for call in parsed.calls { onEvent(.callParsed(step: step, call: CallRecord(call))) }
 
             // 3. No call: an answer, unless it only announced an action, or
@@ -134,6 +158,7 @@ public struct AgentLoop: Sendable {
             // 4. Run them, in order. Invalid calls get their error as the result.
             stats.calls += parsed.calls.count
             var results: [String] = []
+            var stuckThisStep = 0
             let stepTools = ToolRegistry(
                 tools: tools.tools, workspace: tools.workspace,
                 approver: ReportingApprover(inner: tools.approver, step: step, onEvent: onEvent))
@@ -144,12 +169,14 @@ public struct AgentLoop: Sendable {
                         content: "Error: only \(config.maxCallsPerTurn) tool calls are run per turn; this one was skipped.")
                     onEvent(.toolFinished(step: step, tool: call.call?.name ?? "(invalid call)", result: skipped))
                     results.append(skipped.content)
+                    stuckThisStep += 1
                     continue
                 }
                 if config.blockRepeatedCalls, let c = call.call, let before = previous[Self.key(c)],
                     let reason = Self.repeatReason(c, before: before, readOnly: tools.isReadOnly(c.name))
                 {
                     stats.repeatsBlocked += 1
+                    stuckThisStep += 1
                     let blocked = ToolResult(status: .error, content: reason)
                     onEvent(.toolFinished(step: step, tool: c.name, result: blocked))
                     results.append(blocked.content)
@@ -157,6 +184,7 @@ public struct AgentLoop: Sendable {
                 }
                 if call.error != nil {
                     stats.invalid += 1
+                    stuckThisStep += 1
                 } else if call.repairs.isEmpty {
                     stats.validAsWritten += 1
                 } else {
@@ -180,15 +208,21 @@ public struct AgentLoop: Sendable {
             transcript.append(.toolResults(results))
             if Task.isCancelled { return finish(.cancelled) }
 
-            // 5. The re-prompt rung: one more chance after an all-invalid step.
-            if parsed.calls.allSatisfy({ $0.error != nil }) {
-                invalidStreak += 1
-                if invalidStreak > config.allowedConsecutiveInvalidSteps { return finish(.repeatedInvalidCalls) }
+            // 5. Stuck: every call was invalid or blocked as a repeat. The errors
+            // were the re-prompt; if that doesn't help, one answer-only turn.
+            if stuckThisStep == parsed.calls.count {
+                stuckStreak += 1
+                if stuckStreak > config.allowedConsecutiveInvalidSteps {
+                    guard config.answerOnlyWhenStuck else { return finish(.repeatedInvalidCalls) }
+                    answerOnly = true
+                    stats.answerOnlyTurns += 1
+                    transcript.append(.user(Self.answerOnlyText))
+                    onEvent(.loopMessage(step: step, kind: "answer-only", text: Self.answerOnlyText))
+                }
             } else {
-                invalidStreak = 0
+                stuckStreak = 0
             }
         }
-        return finish(.stepLimit)
     }
 
     /// "Let me check the file." / "I'll run the tests." with no question to the user.

@@ -101,6 +101,7 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
         p.topP = options.topP
         p.topK = options.topK
         p.presencePenalty = options.presencePenalty
+        if options.forbidToolCalls { p.bannedTokens = [specialIds["<tool_call>"]!] }
         p.seed = options.seed
         let result = generator.generate(
             prompt: Array(prompt[reuse...]), parameters: p, cache: cache, context: Array(prompt[..<reuse])

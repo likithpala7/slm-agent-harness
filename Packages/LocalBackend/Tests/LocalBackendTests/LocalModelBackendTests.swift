@@ -188,6 +188,21 @@ struct LocalModelBackendTests {
     /// Unit 03 allowed 0.25 for short prompts; ~730 tokens through 28 layers drift a bit more.
     static let acrossShapesLongPrompt: Float = 0.5
 
+    /// The answer-only turn: the `<tool_call>` token can't be sampled. (It doesn't
+    /// stop a model that spells the tag out of ordinary tokens, "<" "tool"
+    /// "_call" ">", as the 0.6B does on this very prompt; the loop takes that
+    /// reply as text and runs nothing.)
+    @Test func forbiddenToolCallTokenIsNeverSampled() async throws {
+        let backend = try await Models.shared.backend()
+        let id = try #require(backend.generator.tokenizer.id(of: "<tool_call>"))
+        #expect(id == CompletionsServerBackend.toolCallTokenID)  // the server backend's fixed ID
+        var options = GenerationOptions()
+        options.maxTokens = 40
+        options.forbidToolCalls = true
+        let (_, forced) = try await collect(backend.complete(agentTranscript(), options: options))
+        #expect(!(backend.replyTokens(for: forced.raw) ?? []).contains(id))
+    }
+
     @Test func stoppingEarlyLeavesTheBackendUsable() async throws {
         let backend = try await Models.shared.backend()
         var options = GenerationOptions()

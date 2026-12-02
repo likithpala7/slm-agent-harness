@@ -108,6 +108,16 @@ struct CompletionsServerBackendTests {
         #expect(body["stream"] == true)
     }
 
+    @Test func answerOnlyTurnBansTheToolCallToken() async throws {
+        StubProtocol.reply = .init(body: Self.events)
+        var options = GenerationOptions()
+        options.forbidToolCalls = true
+        _ = try await collect(backend.complete(Transcript(), options: options))
+        #expect(StubProtocol.lastBody?["logit_bias"] == ["151657": -10000])
+        _ = try await collect(backend.complete(Transcript(), options: GenerationOptions()))
+        #expect(StubProtocol.lastBody?["logit_bias"] == nil)
+    }
+
     @Test func reportsTokenLimitAndServerErrors() async throws {
         StubProtocol.reply = .init(
             body: "data: {\"choices\": [{\"finish_reason\": \"length\", \"text\": \"<tool_call>\\n{\\\"name\\\"\"}]}\n\ndata: [DONE]\n")

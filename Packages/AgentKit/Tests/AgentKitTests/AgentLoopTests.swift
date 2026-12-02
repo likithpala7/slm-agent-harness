@@ -10,6 +10,7 @@ final class ScriptedBackend: ModelBackend, @unchecked Sendable {
     private let lock = NSLock()
     private var replies: [Reply]
     private(set) var seen: [Transcript] = []
+    private(set) var seenOptions: [GenerationOptions] = []
     var delay: Duration = .zero
 
     init(_ replies: [Reply]) { self.replies = replies }
@@ -18,6 +19,7 @@ final class ScriptedBackend: ModelBackend, @unchecked Sendable {
     func complete(_ transcript: Transcript, options: GenerationOptions) -> AsyncThrowingStream<BackendEvent, Error> {
         let reply: Reply? = lock.withLock {
             seen.append(transcript)
+            seenOptions.append(options)
             return replies.isEmpty ? nil : replies.removeFirst()
         }
         let delay = self.delay
@@ -173,11 +175,53 @@ struct AgentLoopTests {
         #expect(r.stats.repeatsBlocked == 0)
     }
 
+    @Test func stuckRunGetsAnAnswerOnlyTurn() async throws {
+        let t = try TempWorkspace()
+        try t.write("design.md", "The cache holds 10,000 entries.")
+        // From the eval: read, then invent a tool twice, then (forced) answer.
+        let invented = call("summarize_file", "{\"path\": \"design.md\"}")
+        let backend = ScriptedBackend(call("read_file", "{\"path\": \"design.md\"}"), invented, invented, "It holds 10,000 entries.")
+        let (r, events) = await run(backend, in: t)
+        #expect(r.outcome == .answered("It holds 10,000 entries.") && r.stats.answerOnlyTurns == 1)
+        #expect(backend.seenOptions.map(\.forbidToolCalls) == [false, false, false, true])
+        #expect(backend.seen[3].messages.last == .user(AgentLoop.answerOnlyText))
+        #expect(events.contains(.loopMessage(step: 3, kind: "answer-only", text: AgentLoop.answerOnlyText)))
+    }
+
+    @Test func answerOnlyTurnTakesWhateverTextItGets() async throws {
+        let t = try TempWorkspace()
+        let bad = "<tool_call>\n{'name': 'read_file'}\n</tool_call>"
+        // The model spells a call out anyway (no tag): that text is the answer; nothing runs.
+        let backend = ScriptedBackend(bad, bad, "{\"name\": \"list_dir\", \"arguments\": {}}")
+        let (r, _) = await run(backend, in: t)
+        #expect(r.outcome == .answered("{\"name\": \"list_dir\", \"arguments\": {}}") && r.stats.calls == 2)
+    }
+
+    @Test func repeatedBlocksAlsoCountAsStuck() async throws {
+        let t = try TempWorkspace()
+        let read = call("read_file", "{\"path\": \"missing.txt\"}")
+        let backend = ScriptedBackend(read, read, read, "Sorry, missing.txt doesn't exist.")
+        let (r, _) = await run(backend, in: t)
+        // read fails; the repeat is blocked twice; then the answer-only turn.
+        #expect(r.outcome == .answered("Sorry, missing.txt doesn't exist.") && r.stats.repeatsBlocked == 2)
+    }
+
+    @Test func stuckOnTheLastStepStillAnswers() async throws {
+        let t = try TempWorkspace()
+        var config = AgentLoop.Config()
+        config.maxSteps = 2
+        let bad = "<tool_call>\n{'name': 'read_file'}\n</tool_call>"
+        let (r, _) = await run(ScriptedBackend(bad, bad, "Done."), in: t, config: config)
+        #expect(r.outcome == .answered("Done.") && r.stats.steps == 3)
+    }
+
     @Test func invalidCallGetsOneRepromptThenTheRunStops() async throws {
         let t = try TempWorkspace()
         let bad = "<tool_call>\n{'name': 'read_file'}\n</tool_call>"
         let backend = ScriptedBackend(bad, bad, "never reached")
-        let (r, _) = await run(backend, in: t)
+        var config = AgentLoop.Config()
+        config.answerOnlyWhenStuck = false
+        let (r, _) = await run(backend, in: t, config: config)
         #expect(r.outcome == .repeatedInvalidCalls && r.stats.steps == 2 && r.stats.invalid == 2)
         // The re-prompt is the error message, as the tool result.
         guard case .toolResults(let results) = backend.seen[1].messages.last else { Issue.record("no results"); return }
@@ -225,7 +269,8 @@ struct AgentLoopTests {
         let t = try TempWorkspace()
         var config = AgentLoop.Config()
         config.maxSteps = 3
-        let backend = ScriptedBackend(Array(repeating: ScriptedBackend.Reply(raw: call("list_dir", "{}")), count: 5))
+        // Different calls each time (identical ones would be blocked as repeats).
+        let backend = ScriptedBackend((0..<5).map { ScriptedBackend.Reply(raw: call("list_dir", "{\"path\": \"d\($0)\"}")) })
         let (r, _) = await run(backend, in: t, config: config)
         #expect(r.outcome == .stepLimit && r.stats.steps == 3 && backend.seen.count == 3)
     }

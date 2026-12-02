@@ -64,6 +64,11 @@ public struct CompletionsServerBackend: ModelBackend {
         }
     }
 
+    /// `<tool_call>` in the Qwen3 vocabulary. This backend has no tokenizer, and
+    /// it renders Qwen3's format only, so the ID is fixed here (and checked
+    /// against the tokenizer in LocalBackend's tests).
+    public static let toolCallTokenID = 151657
+
     func makeRequest(_ transcript: Transcript, options: GenerationOptions) throws -> URLRequest {
         if transcript.thinking {
             throw BackendError("thinking mode isn't supported with mlx_lm.server: it removes <think> blocks from the output. Use the local backend")
@@ -80,10 +85,15 @@ public struct CompletionsServerBackend: ModelBackend {
             "stream": true,
             "stream_options": ["include_usage": true],
         ]
+        var payload = body
+        if options.forbidToolCalls, case .object(var members) = payload {
+            members.append((key: "logit_bias", value: [String(Self.toolCallTokenID): -10000]))
+            payload = .object(members)
+        }
         var request = URLRequest(url: baseURL.appending(path: "v1/completions"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(body.jsonText.utf8)
+        request.httpBody = Data(payload.jsonText.utf8)
         return request
     }
 

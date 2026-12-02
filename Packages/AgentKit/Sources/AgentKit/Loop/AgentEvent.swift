@@ -46,7 +46,8 @@ public enum Outcome: Sendable, Equatable, Codable {
     /// The model answered without calling a tool.
     case answered(String)
     case stepLimit
-    /// Calls were invalid twice in a row: the one re-prompt didn't help.
+    /// Calls were invalid or blocked twice in a row, and the answer-only turn
+    /// was turned off (`answerOnlyWhenStuck`).
     case repeatedInvalidCalls
     /// The turn hit the token limit with no tool call (e.g. still thinking):
     /// not an answer.
@@ -66,6 +67,8 @@ public struct RunStats: Sendable, Equatable, Codable {
     public var nudges = 0
     /// Identical calls the repeat guard didn't run.
     public var repeatsBlocked = 0
+    /// Turns run with tool calls made impossible, after the run got stuck.
+    public var answerOnlyTurns = 0
     public var promptTokens = 0
     public var reusedPromptTokens = 0
     public var generatedTokens = 0

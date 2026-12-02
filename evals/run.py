@@ -108,6 +108,7 @@ def grade(task, ws: Path, events):
         "calls": " ".join(c.get("name") or "INVALID" for c in calls),
         "steps": stats.get("steps"), "invalid": stats.get("invalid"), "repaired": stats.get("repaired"),
         "denied": stats.get("denied"), "repeats_blocked": stats.get("repeatsBlocked"),
+        "answer_only_turns": stats.get("answerOnlyTurns"),
         "seconds": round(stats.get("seconds", 0), 1),
         "generated_tokens": stats.get("generatedTokens"),
     }

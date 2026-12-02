@@ -220,7 +220,10 @@ public enum ToolCallParser {
         // Rung 4: known tool, valid arguments.
         guard let tool = tools.first(where: { $0.name == name }) else {
             let available = tools.map(\.name).joined(separator: ", ")
-            return fail(.unknownTool, "There is no tool named \"\(name)\". Available tools: \(available)")
+            return fail(
+                .unknownTool,
+                "There is no tool named \"\(name)\". Available tools: \(available). "
+                    + "If none of them fits, don't call a tool: answer the user in plain text")
         }
         let checked = ArgumentValidator.validate(arguments, against: tool.parameters)
         if checked.coerced { repairs.append(.coercedArguments) }

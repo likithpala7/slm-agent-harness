@@ -175,12 +175,17 @@ final class Printer: @unchecked Sendable {
             let first = r.content.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
             line("← \(r.status.rawValue): \(first.prefix(100))" + dim(r.content.count > first.count ? "  … \(r.content.count) chars" : ""))
         case .loopMessage(_, let kind, _):
-            line("↻ \(kind): asked the model to act instead of announcing")
+            switch kind {
+            case "nudge": line("↻ nudge: asked the model to act instead of announcing")
+            case "answer-only": line("↻ stuck: asked for a plain-text answer, with tool calls blocked for one turn")
+            default: line("↻ \(kind)")
+            }
         case .runFinished(let outcome, let s) where chat:
             let reuse = s.promptTokens > 0 ? Int(100 * Double(s.reusedPromptTokens) / Double(s.promptTokens)) : 0
             var parts = ["\(s.steps) step\(s.steps == 1 ? "" : "s")"]
             if s.calls > 0 { parts.append("\(s.calls) call\(s.calls == 1 ? "" : "s")") }
             if s.repaired + s.invalid + s.denied > 0 { parts.append("repaired \(s.repaired), invalid \(s.invalid), denied \(s.denied)") }
+            if s.answerOnlyTurns > 0 { parts.append("answer-only turn") }
             if s.repeatsBlocked > 0 { parts.append("\(s.repeatsBlocked) repeated call\(s.repeatsBlocked == 1 ? "" : "s") not run") }
             parts.append("\(s.generatedTokens) tokens out, \(reuse)% of prompt reused")
             parts.append(String(format: "%.1f s", s.seconds))

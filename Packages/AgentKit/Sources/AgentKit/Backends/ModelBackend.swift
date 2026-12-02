@@ -22,6 +22,9 @@ public struct GenerationOptions: Sendable, Equatable, Codable {
     /// Subtracted from the logits of tokens seen in the last 20; 0 is off.
     public var presencePenalty: Float = 0
     public var seed: UInt64 = 0
+    /// Make the `<tool_call>` token impossible for this turn, so the model has
+    /// to answer in text (the loop's answer-only turn).
+    public var forbidToolCalls = false
     /// Greedy: deterministic, for tests. Agents should use `qwen3(thinking:)`.
     public init() {}
 

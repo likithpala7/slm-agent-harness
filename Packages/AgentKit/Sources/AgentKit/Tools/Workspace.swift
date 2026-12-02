@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 
 /// The folder the agent may touch, and the check every path goes through.
 ///
@@ -47,7 +48,7 @@ public struct Workspace: Sendable, Equatable {
             try checkInside(real, given: path)
             return real
         }
-        if mustExist { throw ToolError("\"\(path)\" does not exist") }
+        if mustExist { throw ToolError("\"\(path)\" does not exist" + nearbyHint(candidate)) }
 
         // Walk up to the deepest ancestor that exists.
         var missing: [Substring] = []
@@ -74,6 +75,32 @@ public struct Workspace: Sendable, Equatable {
         try checkInside(base, given: path)
         let rest = missing.filter { !$0.isEmpty && $0 != "." }.joined(separator: "/")
         return rest.isEmpty ? base : (base == "/" ? "/" : base + "/") + rest
+    }
+
+    /// For a path that doesn't exist: what the closest folder that does exist
+    /// contains, so the model can correct the path instead of giving up
+    /// ("src" -> the root has "Sources/"). Only folders inside the workspace
+    /// are ever listed.
+    func nearbyHint(_ candidate: String) -> String {
+        var dir = Substring(candidate)
+        while true {
+            guard let slash = dir.lastIndex(of: "/") else { return "" }
+            dir = dir[..<slash]
+            if dir.isEmpty { return "" }
+            if let real = Self.realpath(String(dir)) {
+                guard real == root || real.hasPrefix(root + "/"),
+                    let names = try? FileManager.default.contentsOfDirectory(atPath: real)
+                else { return "" }
+                let shown = names.filter { !$0.hasPrefix(".") }.sorted()
+                guard !shown.isEmpty else { return ". \"\(relative(real))\" is empty" }
+                let entries = shown.prefix(20).map { name -> String in
+                    var d = false
+                    return Self.exists(real + "/" + name, isDirectory: &d) && d ? name + "/" : name
+                }
+                let more = shown.count > 20 ? ", … (\(shown.count - 20) more)" : ""
+                return ". \"\(relative(real))\" contains: " + entries.joined(separator: ", ") + more
+            }
+        }
     }
 
     /// The path relative to the root, for messages ("." for the root itself).

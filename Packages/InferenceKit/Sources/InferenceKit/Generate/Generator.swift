@@ -11,6 +11,9 @@ public struct GenerateParameters: Sendable {
     /// `make_presence_penalty`. Qwen suggests up to 1.5 against repetition.
     public var presencePenalty: Float = 0
     public var presenceContext = 20
+    /// Token IDs that can't be sampled (their logits become -inf), e.g. the
+    /// tool-call token during an answer-only turn.
+    public var bannedTokens: [Int] = []
     public var seed: UInt64 = 0
     /// Prompt tokens per forward call during prefill. Bounds the peak memory of
     /// attention over a long prompt; mlx-lm's default.
@@ -111,7 +114,7 @@ public struct Generator: @unchecked Sendable {
         var input = Self.batch(rest)  // the last prompt token
         while true {
             let penalty = p.presencePenalty == 0 ? nil : (tokens: recent, amount: p.presencePenalty)
-            let token = step(input, cache: cache, sampler: &sampler, presencePenalty: penalty)
+            let token = step(input, cache: cache, sampler: &sampler, presencePenalty: penalty, banned: p.bannedTokens)
             if p.presencePenalty != 0 { recent = Array((recent + [token]).suffix(p.presenceContext)) }
             if result.tokens.isEmpty { result.timeToFirstToken = clock.now - start }
             result.tokens.append(token)
@@ -143,9 +146,13 @@ public struct Generator: @unchecked Sendable {
 
     /// One forward call on `input` ([1, L]); samples from the last position.
     func step(
-        _ input: MLXArray, cache: [KVCache], sampler: inout Sampler, presencePenalty: (tokens: [Int], amount: Float)? = nil
+        _ input: MLXArray, cache: [KVCache], sampler: inout Sampler, presencePenalty: (tokens: [Int], amount: Float)? = nil,
+        banned: [Int] = []
     ) -> Int {
         var logits = model(input, cache: cache)[0..., -1, 0...]  // [1, V]
+        if !banned.isEmpty {
+            logits[0..., MLXArray(banned.map(Int32.init))] = MLXArray(-Float.infinity).asType(logits.dtype)
+        }
         if let (tokens, amount) = presencePenalty, !tokens.isEmpty {
             // Each distinct token once, like mlx-lm's `logits[:, tokens] -= penalty`
             // (a gather and a scatter: repeats get the same single subtraction).

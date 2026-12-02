@@ -112,6 +112,8 @@ About 10–30 s per seed with the 1.7B. Notes on reading the numbers:
 - One task is an anecdote. M1.5's 20-task eval is where pass rates become meaningful.
 
 ### The eval set (several tasks)
+Workflow tasks run through the open loop by default; add the runner's `--workflows` flag to run them through
+`harness workflow` instead: `oracle/.venv/bin/python evals/run.py --label wf --mode workflow --seeds 3 --workflows`.
 A task can set its own harness flags with `"args"` (e.g. `long-reads` uses `--context-budget 4000`).
 `make eval LABEL=mine` runs every task (each in three phrasings) in `evals/tasks/` (each one a JSON file: workspace files, the messages
 to type, allowed writes, checks) through `harness chat` and reports passes per task, separately for the **tune** and

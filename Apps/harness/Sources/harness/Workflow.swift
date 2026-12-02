@@ -1,0 +1,53 @@
+import AgentKit
+import ArgumentParser
+import Foundation
+
+struct Workflow: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Run a multi-step job written as code, with the model making narrow decisions.",
+        discussion: """
+            todo-report   every TODO and FIXME comment, with file and line, into --output (no model needed)
+            docs-index    one-line description of each markdown file in --folder, into --output
+            changelog     git commits since the last tag, sorted into Added / Fixed / Changed, into --output
+
+            The write asks you first (y/N), like any write; --allow-write approves it in advance.
+            """)
+
+    @Argument(help: "todo-report, docs-index or changelog.")
+    var name: String
+
+    @Option(help: "The file to write, relative to the workspace (default: TODO.md, <folder>/INDEX.md, CHANGELOG.md).")
+    var output: String?
+
+    @Option(help: "The folder to work on (docs-index: the docs folder; todo-report: where to search).")
+    var folder = "."
+
+    @OptionGroup var agent: AgentOptions
+
+    func validate() throws {
+        guard WorkflowRunner.names.contains(name) else {
+            throw ValidationError("unknown workflow \"\(name)\"; available: \(WorkflowRunner.names.joined(separator: ", "))")
+        }
+    }
+
+    func run() async throws {
+        let out = Printer(chat: true)
+        let built = try await agent.build(printer: out, traceName: "workflow-\(name)")
+        let writer = built.trace
+        let runner = WorkflowRunner(backend: built.loop.backend, tools: built.loop.tools, options: agent.generationOptions)
+        let defaultOutput = ["todo-report": "TODO.md", "docs-index": (folder == "." ? "" : folder + "/") + "INDEX.md",
+                             "changelog": "CHANGELOG.md"][name]!
+        out.line("workflow \(name) · \(built.loop.backend.name) · trace \(writer.url.path)")
+        let outcome = await runner.run(name, .init(output: output ?? defaultOutput, folder: folder)) { event in
+            writer.write(event)
+            if case .loopMessage(_, "workflow", let text) = event { out.line("· \(text)") } else { out.show(event) }
+        }
+        switch outcome {
+        case .answered(let text): FileHandle.standardOutput.write(Data((text + "\n").utf8))
+        case .backendError(let message):
+            out.line("workflow failed: \(message)")
+            throw ExitCode.failure
+        default: throw ExitCode.failure
+        }
+    }
+}

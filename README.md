@@ -12,6 +12,7 @@ make build
 ./build/Build/Products/Release/harness generate "In two sentences, why is the sky blue?"
 ./build/Build/Products/Release/harness generate --help
 ./build/Build/Products/Release/harness chat --workspace .            # talk to the agent; /help inside
+./build/Build/Products/Release/harness workflow docs-index --workspace . --folder docs/learn   # code-defined jobs
 ./build/Build/Products/Release/harness run --workspace /path/to/folder "What does notes.txt say?"
 ```
 

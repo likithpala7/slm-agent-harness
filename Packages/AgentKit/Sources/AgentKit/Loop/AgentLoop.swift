@@ -29,6 +29,9 @@ public struct AgentLoop: Sendable {
         /// Prompt plus reply, in tokens; nil means no limit. 8K keeps the KV cache
         /// under about 1 GB on the 1.7B (1.2 GB on the 4B). See `ContextBudget`.
         public var contextBudget: Int? = 8192
+        /// How the next move is chosen (`ToolChoice`): free text, or
+        /// decide-then-force (needs a `MoveScoringBackend`, i.e. the local backend).
+        public var toolChoice = ToolChoice.free
         /// A step whose calls are all invalid gets their error messages as tool
         /// results: that's the re-prompt (repair ladder rung 5). If the next
         /// step's calls are all invalid again, the run stops.
@@ -139,6 +142,31 @@ public struct AgentLoop: Sendable {
             // 1. The model's turn.
             var options = config.options
             options.forbidToolCalls = answerOnly
+            var decidedAnswer = false
+            if config.toolChoice != .free && !answerOnly {
+                guard let scorer = backend as? MoveScoringBackend else {
+                    return finish(.backendError("--tool-choice \(config.toolChoice.rawValue) needs the local backend (it scores the model's moves)"))
+                }
+                let fresh = config.toolChoice == .fresh
+                let decisionTranscript = fresh ? DecisionPrompt.fresh(from: transcript) : transcript
+                let scores: [String: Double]
+                do {
+                    scores = try await scorer.scoreMoves(decisionTranscript, tools: tools.schemas.map(\.name), separateCache: fresh)
+                } catch {
+                    return finish(.backendError(String(describing: error)))
+                }
+                let ranked = scores.map { MoveScore(move: $0.key, probability: $0.value) }
+                    .sorted { $0.probability != $1.probability ? $0.probability > $1.probability : $0.move < $1.move }
+                let choice = ranked.first?.move ?? "answer"
+                stats.decisions += 1
+                onEvent(.decision(step: step, scores: ranked, choice: choice, context: config.toolChoice.rawValue))
+                if choice == "answer" {
+                    options.forbidToolCalls = true
+                    decidedAnswer = true
+                } else {
+                    options.prefix = DecisionPrompt.toolPrefix(choice)
+                }
+            }
             var completion: Completion?
             do {
                 for try await event in backend.complete(transcript, options: options) {
@@ -160,7 +188,7 @@ public struct AgentLoop: Sendable {
             // 2. Calls, from the raw text.
             let parsed = ToolCallParser.parse(completion.raw, tools: tools.schemas, hitTokenLimit: completion.finish == .tokenLimit)
             transcript.append(.assistant(parsed.turn))
-            if answerOnly {
+            if answerOnly || decidedAnswer {
                 // Whatever it wrote is the answer; calls are not run. (The model can
                 // still spell a call out in plain characters; then that's the answer.)
                 let text = parsed.content.isEmpty ? completion.raw.trimmingWhitespace : parsed.content

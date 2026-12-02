@@ -219,6 +219,43 @@ struct LocalModelBackendTests {
         #expect(backend.cacheCapacity >= backend.cachedTokenCount)
     }
 
+    /// Decide-then-force on the real model: scores sum to 1, a tool call beats
+    /// answering for "show me a file" (the 0.6B prefers list_dir to read_file
+    /// here, as it did in the first prompt experiment), and forcing read_file
+    /// gives a valid call to it.
+    @Test func scoringAndForcingAToolCall() async throws {
+        let backend = try await Models.shared.backend()
+        let t = agentTranscript()  // "Show me notes.txt"
+        let scores = try await backend.scoreMoves(t, tools: ToolRegistry.builtinNames, separateCache: false)
+        #expect(abs(scores.values.reduce(0, +) - 1) < 1e-6)
+        #expect(Set(scores.keys) == Set(ToolRegistry.builtinNames + ["answer"]))
+        #expect(scores["answer"]! < 0.5)
+        #expect(["read_file", "list_dir"].contains(scores.max { $0.value < $1.value }!.key))
+
+        var options = GenerationOptions()
+        options.maxTokens = 40
+        options.prefix = "<tool_call>\n{\"name\": \"read_file\", \"arguments\":"
+        let (pieces, done) = try await collect(backend.complete(t, options: options))
+        #expect(done.raw.hasPrefix(options.prefix!) && pieces.first == options.prefix)
+        let call = ToolCallParser.parse(done.raw, tools: AgentPrompt.builtinTools).calls.first
+        #expect(call?.call?.name == "read_file")
+    }
+
+    /// Scoring a different prompt in the second cache leaves the conversation's cache alone.
+    @Test func separateScoringCacheKeepsTheConversationCache() async throws {
+        let backend = try await Models.shared.backend()
+        var options = GenerationOptions()
+        options.maxTokens = 8
+        _ = try await collect(backend.complete(agentTranscript(), options: options))
+        let before = backend.cachedTokenCount
+        var other = Transcript(system: "You decide the next step.", tools: AgentPrompt.builtinTools)
+        other.append(.user("Request: list docs"))
+        _ = try await backend.scoreMoves(other, tools: ToolRegistry.builtinNames, separateCache: true)
+        #expect(backend.cachedTokenCount == before)
+        let (_, again) = try await collect(backend.complete(agentTranscript(), options: options))
+        #expect(again.usage.reusedPromptTokens == again.usage.promptTokens - 1)
+    }
+
     @Test func stoppingEarlyLeavesTheBackendUsable() async throws {
         let backend = try await Models.shared.backend()
         var options = GenerationOptions()

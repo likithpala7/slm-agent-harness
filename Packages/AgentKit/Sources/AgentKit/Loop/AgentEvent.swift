@@ -14,6 +14,8 @@ public enum AgentEvent: Sendable, Equatable, Codable {
     case approvalRequested(step: Int, request: ApprovalRequest)
     case approvalDecided(step: Int, approved: Bool, by: String)
     case toolFinished(step: Int, tool: String, result: ToolResult)
+    /// Decide-then-force: every move's probability, and the one forced.
+    case decision(step: Int, scores: [MoveScore], choice: String, context: String)
     /// Old tool results were shortened or removed to fit the context budget.
     case contextCompacted(step: Int, report: ContextBudget.Report)
     /// The loop added a message of its own (`kind`: "nudge"), counted like a repair.
@@ -78,6 +80,8 @@ public struct RunStats: Sendable, Equatable, Codable {
     public var answerOnlyTurns = 0
     /// Times the context budget compacted the conversation.
     public var compactions = 0
+    /// Moves chosen by decide-then-force.
+    public var decisions = 0
     public var promptTokens = 0
     public var reusedPromptTokens = 0
     public var generatedTokens = 0

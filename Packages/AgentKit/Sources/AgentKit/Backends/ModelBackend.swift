@@ -25,6 +25,10 @@ public struct GenerationOptions: Sendable, Equatable, Codable {
     /// Make the `<tool_call>` token impossible for this turn, so the model has
     /// to answer in text (the loop's answer-only turn).
     public var forbidToolCalls = false
+    /// Text the reply starts with, written by the harness, not the model; the
+    /// model continues from it. `Completion.raw` includes it. Decide-then-force
+    /// uses it to fix the tool: `<tool_call>\n{"name": "read_file", "arguments":`.
+    public var prefix: String?
     /// Greedy: deterministic, for tests. Agents should use `qwen3(thinking:)`.
     public init() {}
 
@@ -39,6 +43,16 @@ public struct GenerationOptions: Sendable, Equatable, Codable {
         (o.temperature, o.topP, o.topK) = thinking ? (0.6, 0.95, 20) : (0.7, 0.8, 20)
         return o
     }
+}
+
+/// A backend that can score the model's possible next moves: answer in text, or
+/// call one of the tools (decide-then-force). Local only: it needs the model's
+/// probabilities at chosen points, which mlx_lm.server doesn't expose.
+public protocol MoveScoringBackend: ModelBackend {
+    /// Probabilities that sum to 1, keyed by "answer" and each tool name.
+    /// `separateCache`: use a second KV cache, so scoring a different prompt
+    /// (the fresh decision prompt) doesn't evict the conversation's cache.
+    func scoreMoves(_ transcript: Transcript, tools: [String], separateCache: Bool) async throws -> [String: Double]
 }
 
 public enum BackendEvent: Sendable, Equatable {
@@ -110,6 +124,14 @@ extension Qwen3Renderer {
     public static func pieces(for message: Message, thinking: Bool, dropEmptyThink: Bool = false) -> [PromptPiece] {
         var b = PromptBuilder(specials: controlTokens)
         Self.message(message, thinking: thinking, dropEmptyThink: dropEmptyThink, into: &b)
+        return b.pieces
+    }
+
+    /// Text the model generates (or a prefix written for it), as pieces: control
+    /// tokens in it, like `<tool_call>`, are real control tokens.
+    public static func generatedPieces(_ text: String) -> [PromptPiece] {
+        var b = PromptBuilder(specials: controlTokens)
+        b.template(text)
         return b.pieces
     }
 

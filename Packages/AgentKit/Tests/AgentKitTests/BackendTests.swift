@@ -108,6 +108,16 @@ struct CompletionsServerBackendTests {
         #expect(body["stream"] == true)
     }
 
+    @Test func prefixIsSentAfterThePromptAndStartsTheReply() async throws {
+        StubProtocol.reply = .init(body: "data: {\"choices\": [{\"finish_reason\": \"stop\", \"text\": \" {\\\"path\\\": \\\"a\\\"}}\\n</tool_call>\"}]}\n\ndata: [DONE]\n")
+        var options = GenerationOptions()
+        options.prefix = "<tool_call>\n{\"name\": \"read_file\", \"arguments\":"
+        let (pieces, done) = try await collect(backend.complete(Transcript(), options: options))
+        #expect(StubProtocol.lastBody?["prompt"]?.stringValue?.hasSuffix("<think>\n\n</think>\n\n" + options.prefix!) == true)
+        #expect(done?.raw == options.prefix! + " {\"path\": \"a\"}}\n</tool_call>")
+        #expect(pieces.first == options.prefix)
+    }
+
     @Test func answerOnlyTurnBansTheToolCallToken() async throws {
         StubProtocol.reply = .init(body: Self.events)
         var options = GenerationOptions()

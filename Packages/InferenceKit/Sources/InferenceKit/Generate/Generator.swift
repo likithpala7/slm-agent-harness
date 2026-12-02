@@ -168,6 +168,24 @@ public struct Generator: @unchecked Sendable {
         return token.item(Int.self)
     }
 
+    /// Feeds `tokens` into `cache` (after whatever it holds) and returns the
+    /// log-probabilities of the next token, float32, shape [V]. No sampling:
+    /// for scoring choices (decide-then-force scores answer vs. each tool).
+    public func nextTokenLogProbs(after tokens: [Int], cache: [KVCache], prefillStepSize: Int = 2048) -> MLXArray {
+        precondition(!tokens.isEmpty, "nothing to feed")
+        var rest = tokens[...]
+        while rest.count > 1 {
+            let n = min(prefillStepSize, rest.count - 1)
+            _ = model(Self.batch(rest.prefix(n)), cache: cache)
+            eval(cache.flatMap(\.state))
+            rest = rest.dropFirst(n)
+        }
+        let logits = model(Self.batch(rest), cache: cache)[0, -1].asType(.float32)
+        let logprobs = logits - logSumExp(logits, keepDims: true)
+        eval(logprobs)
+        return logprobs
+    }
+
     static func batch(_ ids: ArraySlice<Int>) -> MLXArray {
         MLXArray(ids.map(Int32.init)).expandedDimensions(axis: 0)
     }

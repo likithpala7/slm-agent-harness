@@ -27,7 +27,7 @@ import MLX
 /// ## Threads
 /// All model work runs on one serial queue: one request at a time, and MLX
 /// never touched from two threads at once.
-public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
+public final class LocalModelBackend: MoveScoringBackend, @unchecked Sendable {
     public let name: String
     let generator: Generator
     private let queue = DispatchQueue(label: "LocalModelBackend")
@@ -35,6 +35,10 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
     // Only touched on `queue`.
     private var cache: [KVCache]
     private var cachedTokens: [Int] = []
+    /// A second cache for scoring a different prompt (the fresh decision
+    /// prompt), so the conversation's cache isn't evicted every step.
+    private var scoringCache: [KVCache]
+    private var scoringTokens: [Int] = []
     private var generated: [String: [Int]] = [:]
 
     private let imEnd: Int
@@ -44,6 +48,7 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
         self.generator = generator
         self.name = name
         cache = .make(for: generator.model.config)
+        scoringCache = .make(for: generator.model.config)
         let tok = generator.tokenizer
         var ids: [String: Int] = [:]
         for t in Qwen3Renderer.controlTokens {
@@ -74,6 +79,74 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
         }
     }
 
+    // MARK: - Scoring moves (decide-then-force)
+
+    public func scoreMoves(_ transcript: Transcript, tools: [String], separateCache: Bool) async throws -> [String: Double] {
+        try await withCheckedThrowingContinuation { done in
+            queue.async { [self] in
+                do { done.resume(returning: try score(transcript, tools: tools, separateCache: separateCache)) } catch {
+                    done.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    static let callPrefix = "<tool_call>\n{\"name\": \""
+
+    /// P(answer) = 1 - P(a tool call starts here). A call can start with the
+    /// `<tool_call>` control token or with the tag spelled out in ordinary tokens
+    /// ("<" "tool" "_call" ">\n"), which the 0.6B often does; both count. Each tool: P(call) times its
+    /// name's share among the tools, from the name tokens' probabilities after
+    /// `<tool_call>\n{"name": "`. (Every built-in name is two tokens with a
+    /// distinct first token, so this is cheap and unambiguous.) Afterwards the
+    /// cache holds exactly the prompt, ready for the forced generation.
+    private func score(_ t: Transcript, tools: [String], separateCache: Bool) throws -> [String: Double] {
+        let prompt = try encode(t, generationPrompt: true)
+        let c = separateCache ? scoringCache : cache
+        let have = separateCache ? scoringTokens : cachedTokens
+        let reuse = min(zip(have, prompt).prefix { $0 == $1 }.count, prompt.count - 1)
+        c.trim(c.offset - reuse)
+
+        let first = generator.nextTokenLogProbs(after: Array(prompt[reuse...]), cache: c)
+        var pCall = Double(exp(first[specialIds["<tool_call>"]!]).item(Float.self))
+        let spelled = generator.tokenizer.encodeLiteral("<tool_call>\n")
+        if let s0 = spelled.first {
+            var lp = Double(first[s0].item(Float.self))
+            for k in 1..<max(1, spelled.count) where spelled.count > 1 {
+                let next = generator.nextTokenLogProbs(after: [spelled[k - 1]], cache: c)
+                lp += Double(next[spelled[k]].item(Float.self))
+            }
+            c.trim(c.offset - prompt.count)
+            pCall = min(1, pCall + exp(lp))
+        }
+
+        let prefixIds = try encode(Qwen3Renderer.generatedPieces(Self.callPrefix))
+        let afterPrefix = generator.nextTokenLogProbs(after: prefixIds, cache: c)
+        let base = c.offset
+        var nameLogProb: [String: Double] = [:]
+        for name in tools {
+            let full = try encode(Qwen3Renderer.generatedPieces(Self.callPrefix + name))
+            guard full.count > prefixIds.count, full.starts(with: prefixIds) else { continue }
+            let nameIds = Array(full[prefixIds.count...])
+            var lp = Double(afterPrefix[nameIds[0]].item(Float.self))
+            for k in 1..<max(1, nameIds.count) where nameIds.count > 1 {
+                let next = generator.nextTokenLogProbs(after: [nameIds[k - 1]], cache: c)
+                lp += Double(next[nameIds[k]].item(Float.self))
+            }
+            c.trim(c.offset - base)
+            nameLogProb[name] = lp
+        }
+        c.trim(c.offset - prompt.count)  // drop the call prefix: the cache holds the prompt
+        if separateCache { scoringTokens = prompt } else { cachedTokens = prompt }
+
+        let top = nameLogProb.values.max() ?? 0
+        let weights = nameLogProb.mapValues { exp($0 - top) }
+        let total = weights.values.reduce(0, +)
+        var out = ["answer": 1 - pCall]
+        for (name, w) in weights { out[name] = total > 0 ? pCall * w / total : 0 }
+        return out
+    }
+
     /// The prompt's token IDs, as `complete` would compute them.
     public func promptTokens(for transcript: Transcript, generationPrompt: Bool = true) throws -> [Int] {
         try queue.sync { try encode(transcript, generationPrompt: generationPrompt) }
@@ -91,7 +164,11 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
     // MARK: - On the queue
 
     private func run(_ t: Transcript, options: GenerationOptions, stop: StopFlag, onText: (String) -> Void) throws -> Completion {
-        let prompt = try encode(t, generationPrompt: true)
+        // A prefix (written by the harness) is part of the reply, not the prompt
+        // the model saw: it goes after the generation prompt, and into `raw`.
+        let prefixIds = try options.prefix.map { try encode(Qwen3Renderer.generatedPieces($0)) } ?? []
+        let prompt = try encode(t, generationPrompt: true) + prefixIds
+        if let prefix = options.prefix { onText(prefix) }
 
         // At least one prompt token must go through the model: its logits give
         // the first reply token.
@@ -125,7 +202,7 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
         cachedTokens = prompt + result.tokens.dropLast()
         precondition(cachedTokens.count == cache.offset, "cache and token list out of step")
 
-        var reply = result.tokens
+        var reply = prefixIds + result.tokens
         if result.stopReason == .stopToken { reply.removeLast() }
         let raw = generator.tokenizer.decode(reply)
         generated[raw] = reply
@@ -139,7 +216,7 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
         return Completion(
             raw: raw, finish: finish,
             usage: Usage(
-                promptTokens: prompt.count, reusedPromptTokens: reuse, generatedTokens: reply.count,
+                promptTokens: prompt.count, reusedPromptTokens: reuse, generatedTokens: reply.count - prefixIds.count,
                 timeToFirstToken: result.timeToFirstToken.seconds, decodeTokensPerSecond: result.decodeTokensPerSecond))
     }
 

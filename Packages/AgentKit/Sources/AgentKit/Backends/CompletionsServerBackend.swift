@@ -44,12 +44,15 @@ public struct CompletionsServerBackend: ModelBackend {
         }
         let session = self.session
         let baseURL = self.baseURL
+        let prefix = options.prefix ?? ""
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let completion = try await Self.stream(request, session: session, baseURL: baseURL) {
+                    if !prefix.isEmpty { continuation.yield(.text(prefix)) }
+                    var completion = try await Self.stream(request, session: session, baseURL: baseURL) {
                         continuation.yield(.text($0))
                     }
+                    completion.raw = prefix + completion.raw
                     continuation.yield(.done(completion))
                     continuation.finish()
                 } catch is CancellationError {
@@ -73,7 +76,9 @@ public struct CompletionsServerBackend: ModelBackend {
         if transcript.thinking {
             throw BackendError("thinking mode isn't supported with mlx_lm.server: it removes <think> blocks from the output. Use the local backend")
         }
-        let prompt = Self.promptText(Qwen3Renderer.render(transcript))
+        // A prefix is text the reply starts with: written by the harness, so
+        // its control tokens are real (not neutralized like content).
+        let prompt = Self.promptText(Qwen3Renderer.render(transcript)) + (options.prefix ?? "")
         let body: JSONValue = [
             "prompt": .string(prompt),
             "max_tokens": .number(String(options.maxTokens)),

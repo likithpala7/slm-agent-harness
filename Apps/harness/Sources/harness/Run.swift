@@ -174,6 +174,8 @@ final class Printer: @unchecked Sendable {
         case .toolFinished(_, _, let r):
             let first = r.content.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
             line("← \(r.status.rawValue): \(first.prefix(100))" + dim(r.content.count > first.count ? "  … \(r.content.count) chars" : ""))
+        case .decision(_, let scores, _, _):
+            line(dim("⚖ " + scores.prefix(4).map { "\($0.move) \(Int(($0.probability * 100).rounded()))%" }.joined(separator: " · ")))
         case .contextCompacted(_, let r):
             var what: [String] = []
             if r.elidedResults > 0 { what.append("shortened \(r.elidedResults) old tool result\(r.elidedResults == 1 ? "" : "s")") }

@@ -32,6 +32,10 @@ struct AgentOptions: ParsableArguments {
     @Option(help: "Comma-separated tools to offer instead of a profile (any of read_file, list_dir, search_files, edit_file, write_file, run_shell).")
     var tools: String?
 
+    @Option(name: .customLong("tool-choice"),
+            help: "free: the model writes its calls; full / fresh: score every move, force the best (local backend only; fresh decides from a short prompt).")
+    var toolChoice = "free"
+
     @Option(name: .customLong("context-budget"), help: "Prompt plus reply, in tokens; old tool results are compacted to stay under it. 0 is no limit.")
     var contextBudget = 8192
 
@@ -68,6 +72,10 @@ struct AgentOptions: ParsableArguments {
         if let temp, temp < 0 { throw ValidationError("--temp must be >= 0") }
         if let topP, !(topP > 0 && topP <= 1) { throw ValidationError("--top-p must be in (0, 1]") }
         if let topK, topK < 0 { throw ValidationError("--top-k must be >= 0") }
+        guard let choice = ToolChoice(rawValue: toolChoice) else { throw ValidationError("--tool-choice must be free, full or fresh") }
+        if choice != .free && server != nil {
+            throw ValidationError("--tool-choice \(toolChoice) needs the local backend: mlx_lm.server doesn't expose the model's probabilities")
+        }
         guard ToolRegistry.profiles[profile] != nil else {
             throw ValidationError("--profile must be one of: qa, edit, full")
         }
@@ -128,6 +136,7 @@ struct AgentOptions: ParsableArguments {
         config.answerOnlyWhenStuck = !noAnswerOnly
         config.holdWritesAfterReads = !noHoldWrites
         config.contextBudget = contextBudget > 0 ? contextBudget : nil
+        config.toolChoice = ToolChoice(rawValue: toolChoice)!
         if let systemFile {
             do { config.systemPrompt = try String(contentsOfFile: systemFile, encoding: .utf8) } catch {
                 throw ValidationError("can't read --system-file \(systemFile)")
@@ -147,7 +156,7 @@ struct AgentOptions: ParsableArguments {
         let o = generationOptions
         return "temp \(o.temperature), top-p \(o.topP), top-k \(o.topK), presence \(o.presencePenalty), seed \(seed), "
             + "history \(history)\(thinking ? ", thinking" : "")\(noRepeatGuard ? ", no repeat guard" : "")\(noAnswerOnly ? ", no answer-only" : "")\(noHoldWrites ? ", no hold-writes" : "")"
-            + (tools.map { ", tools \($0)" } ?? ", profile \(profile)") + (contextBudget > 0 ? ", context budget \(contextBudget)" : ", no context budget")
+            + (tools.map { ", tools \($0)" } ?? ", profile \(profile)") + (toolChoice == "free" ? "" : ", tool choice \(toolChoice)") + (contextBudget > 0 ? ", context budget \(contextBudget)" : ", no context budget")
             + (systemFile.map { ", system prompt from \($0)" } ?? "")
     }
 }

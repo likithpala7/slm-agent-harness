@@ -321,10 +321,54 @@ struct RegistryTests {
         let t = try TempWorkspace()
         let all = ToolRegistry.builtin(workspace: t.workspace, approver: DenyAll())
         #expect(all.schemas.map(\.name) == ToolRegistry.builtinNames)
-        #expect(all.schemas.filter { $0.name != "search_files" } == AgentPrompt.builtinTools)  // the measured four
+        #expect(all.schemas.filter { !["search_files", "edit_file"].contains($0.name) } == AgentPrompt.builtinTools)  // the measured four
         let some = ToolRegistry.builtin(workspace: t.workspace, approver: DenyAll(), only: ["read_file", "write_file"])
         #expect(some.schemas.map(\.name) == ["read_file", "write_file"])
         #expect(all.isReadOnly("search_files") && !all.isReadOnly("write_file"))
+    }
+}
+
+struct EditFileTests {
+    func edit(_ t: TempWorkspace, _ args: JSONValue, approve: Bool = true) async -> (ToolResult, [ApprovalRequest]) {
+        let approver = RecordingApprover(approve)
+        let r = await ToolRegistry.builtin(workspace: t.workspace, approver: approver).execute(attempt("edit_file", args))
+        return (r, await approver.requests)
+    }
+
+    @Test func replacesOneExactPieceAfterApproval() async throws {
+        let t = try TempWorkspace()
+        try t.write("README.md", "# Fox facts\n\nThe quick brown fox jumps over teh lazy dog.\nFoxes live everywhere.\n")
+        let (r, asked) = await edit(t, ["path": "README.md", "old_text": "teh", "new_text": "the"])
+        #expect(r == ToolResult(status: .ok, content: "Wrote README.md (4 lines)."))
+        #expect(t.read("README.md") == "# Fox facts\n\nThe quick brown fox jumps over the lazy dog.\nFoxes live everywhere.\n")
+        #expect(asked.first?.tool == "edit_file" && asked.first?.subject == "README.md")
+        #expect(asked.first?.detail.contains("-The quick brown fox jumps over teh lazy dog.\n+The quick brown fox jumps over the lazy dog.") == true)
+    }
+
+    @Test func refusesAmbiguousOrMissingText() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "one two one\nTwo\n")
+        #expect(await edit(t, ["path": "a.txt", "old_text": "one", "new_text": "1"]).0.content
+            == "Error: old_text appears 2 times in a.txt; include more of the surrounding text so it appears exactly once")
+        #expect(await edit(t, ["path": "a.txt", "old_text": "three", "new_text": "3"]).0.content
+            == "Error: old_text was not found in a.txt. It must match the file exactly, including spaces and line breaks; read the file and copy the text from it")
+        #expect(await edit(t, ["path": "a.txt", "old_text": "ONE TWO", "new_text": "x"]).0.content.hasSuffix("(it appears with different upper/lower case)"))
+        #expect(t.read("a.txt") == "one two one\nTwo\n")
+    }
+
+    @Test func deniedOrOutsideChangesNothing() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "abc")
+        let (r, _) = await edit(t, ["path": "a.txt", "old_text": "b", "new_text": "B"], approve: false)
+        #expect(r.status == .denied && t.read("a.txt") == "abc")
+        let (outside, asked) = await edit(t, ["path": "../a.txt", "old_text": "b", "new_text": "B"])
+        #expect(outside.status == .error && asked.isEmpty)
+    }
+
+    @Test func allowlistedPathsCoverEdits() async {
+        let approver = AllowlistApprover(writes: ["README.md"])
+        #expect(await approver.approve(ApprovalRequest(tool: "edit_file", subject: "README.md", title: "", detail: "")))
+        #expect(!(await approver.approve(ApprovalRequest(tool: "edit_file", subject: "other.md", title: "", detail: ""))))
     }
 }
 

@@ -21,6 +21,11 @@ public struct AgentLoop: Sendable {
         /// paper's "anti-loop hook" idea (arXiv 2607.08938); the 1.7B re-read
         /// one file 11 times in a row without it.
         public var blockRepeatedCalls = true
+        /// A turn that reads and then writes (`write_file`, `edit_file`) wrote
+        /// before it could see what it read: the 1.7B wrote file *names* into
+        /// combined.txt that way. Run the reads, hold the write, and tell the
+        /// model to write again now that the results are visible.
+        public var holdWritesAfterReads = true
         /// A step whose calls are all invalid gets their error messages as tool
         /// results: that's the re-prompt (repair ladder rung 5). If the next
         /// step's calls are all invalid again, the run stops.
@@ -159,6 +164,7 @@ public struct AgentLoop: Sendable {
             stats.calls += parsed.calls.count
             var results: [String] = []
             var stuckThisStep = 0
+            var readThisTurn = false
             let stepTools = ToolRegistry(
                 tools: tools.tools, workspace: tools.workspace,
                 approver: ReportingApprover(inner: tools.approver, step: step, onEvent: onEvent))
@@ -182,6 +188,13 @@ public struct AgentLoop: Sendable {
                     results.append(blocked.content)
                     continue
                 }
+                if config.holdWritesAfterReads, readThisTurn, let c = call.call, ToolRegistry.fileWriters.contains(c.name) {
+                    stats.writesHeld += 1
+                    let held = ToolResult(status: .error, content: Self.heldWriteText(c.name))
+                    onEvent(.toolFinished(step: step, tool: c.name, result: held))
+                    results.append(held.content)
+                    continue
+                }
                 if call.error != nil {
                     stats.invalid += 1
                     stuckThisStep += 1
@@ -192,6 +205,7 @@ public struct AgentLoop: Sendable {
                 }
                 let result = await stepTools.execute(call)
                 if result.status == .denied { stats.denied += 1 }
+                if let c = call.call, tools.isReadOnly(c.name), result.status == .ok { readThisTurn = true }
                 if let c = call.call {
                     // Anything that may have changed files makes earlier reads and
                     // failures stale ("does not exist" may no longer be true).
@@ -237,6 +251,11 @@ public struct AgentLoop: Sendable {
     }
 
     static func key(_ c: ToolCall) -> String { c.name + " " + c.arguments.jsonText }
+
+    static func heldWriteText(_ tool: String) -> String {
+        "Not run yet: this \(tool) was written in the same turn as the reads before it, so it couldn't use their results. "
+            + "The results are above now. Call \(tool) again, using what they contain."
+    }
 
     /// Why an identical call isn't run again, or nil if it should run.
     static func repeatReason(_ c: ToolCall, before: ToolResult.Status, readOnly: Bool) -> String? {
@@ -290,7 +309,7 @@ public struct AllowlistApprover: Approver {
         // A repaired call is never approved automatically: someone should look at it.
         if request.repairs.isEmpty {
             if request.tool == "run_shell", commands.contains(request.subject) { return true }
-            if request.tool == "write_file", writes.contains(request.subject) { return true }
+            if ToolRegistry.fileWriters.contains(request.tool), writes.contains(request.subject) { return true }
         }
         return await fallback.approve(request)
     }

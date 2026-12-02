@@ -3,9 +3,6 @@ import Foundation
 /// `write_file`: always asks first, showing the diff (or the whole new file).
 /// Writes atomically (temp file + rename), so a crash never leaves half a file.
 public struct WriteFile: Tool {
-    /// Diffs above this are cut in the middle for the approval prompt; the
-    /// write itself is never cut.
-    public var maxDiffCharacters = 20_000
     public var schema: ToolSchema { AgentPrompt.writeFile }
     public var isReadOnly: Bool { false }
 
@@ -15,30 +12,39 @@ public struct WriteFile: Tool {
         let given = arguments["path"]?.stringValue ?? ""
         let content = arguments["content"]?.stringValue ?? ""
         let path = try workspace.resolve(given, mustExist: false)
-        let relative = workspace.relative(path)
 
         var isDirectory = false
         let exists = Workspace.exists(path, isDirectory: &isDirectory)
         if isDirectory { throw ToolError("\"\(given)\" is a directory") }
-
-        let title: String
-        let detail: String
-        var snapshot: String?
+        var old: String?
         if exists {
-            guard let old = try? String(contentsOfFile: path, encoding: .utf8) else {
+            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
                 throw ToolError("\"\(given)\" exists but isn't UTF-8 text; refusing to replace it")
             }
-            if old == content { return PreparedAction { "\(relative) already has exactly this content; nothing written." } }
-            snapshot = old
-            title = "Write \(relative) (changes an existing file)"
-            detail = LineDiff.unified(old: old, new: content, path: relative)
-        } else {
-            title = "Write \(relative) (new file)"
-            detail = LineDiff.unified(old: "", new: content, path: relative)
+            old = text
         }
+        return FileChange.prepare(tool: schema.name, given: given, path: path, old: old, new: content, in: workspace)
+    }
+}
 
-        let request = ApprovalRequest(tool: schema.name, subject: relative, title: title, detail: detail.truncatedMiddle(to: maxDiffCharacters))
-        let approvedOld = snapshot
+/// Changing a file's contents, shared by `write_file` and `edit_file`: the
+/// approval with a diff, and the checks before writing.
+enum FileChange {
+    /// Diffs above this are cut in the middle for the approval prompt; the
+    /// write itself is never cut.
+    static let maxDiffCharacters = 20_000
+
+    /// `old`: the file's contents now, or nil if it doesn't exist yet.
+    static func prepare(tool: String, given: String, path: String, old: String?, new content: String, in workspace: Workspace)
+        -> PreparedAction
+    {
+        let relative = workspace.relative(path)
+        if old == content { return PreparedAction { "\(relative) already has exactly this content; nothing written." } }
+        let title = old == nil ? "Write \(relative) (new file)" : "Write \(relative) (changes an existing file)"
+        let detail = LineDiff.unified(old: old ?? "", new: content, path: relative)
+        let request = ApprovalRequest(
+            tool: tool, subject: relative, title: title, detail: detail.truncatedMiddle(to: maxDiffCharacters))
+
         return PreparedAction(approval: request) { () throws(ToolError) -> String in
             // Approval can take minutes. Write only if the path and the file are
             // still what the user saw: otherwise they approved a different change.
@@ -48,7 +54,7 @@ public struct WriteFile: Tool {
             let current = try? String(contentsOfFile: path, encoding: .utf8)
             var isDirectoryNow = false
             let existsNow = Workspace.exists(path, isDirectory: &isDirectoryNow)
-            guard existsNow == (approvedOld != nil), current == approvedOld || !existsNow else {
+            guard existsNow == (old != nil), current == old || !existsNow else {
                 throw ToolError("\(relative) changed while waiting for approval; nothing written. Read it again first")
             }
             do {

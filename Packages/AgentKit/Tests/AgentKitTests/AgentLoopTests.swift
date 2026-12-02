@@ -64,7 +64,7 @@ struct AgentLoopTests {
         let (r, events) = await run(ScriptedBackend("2 + 2 = 4."), in: t)
         #expect(r.outcome == .answered("2 + 2 = 4.") && r.stats.steps == 1)
         guard case .runStarted(_, _, _, let tools) = events.first else { Issue.record("no runStarted"); return }
-        #expect(tools == ["read_file", "list_dir", "search_files", "write_file", "run_shell"])
+        #expect(tools == ["read_file", "list_dir", "search_files", "edit_file", "write_file", "run_shell"])
         guard case .runFinished = events.last else { Issue.record("no runFinished"); return }
     }
 
@@ -213,6 +213,41 @@ struct AgentLoopTests {
         let bad = "<tool_call>\n{'name': 'read_file'}\n</tool_call>"
         let (r, _) = await run(ScriptedBackend(bad, bad, "Done."), in: t, config: config)
         #expect(r.outcome == .answered("Done.") && r.stats.steps == 3)
+    }
+
+    // MARK: - Holding writes made before the reads were seen
+
+    /// From the eval: read, read and write in one turn; the write had file names, not contents.
+    @Test func writeInTheSameTurnAsReadsIsHeld() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "Hello.")
+        try t.write("b.txt", "Bye.")
+        let blind = call("read_file", "{\"path\": \"a.txt\"}") + call("read_file", "{\"path\": \"b.txt\"}")
+            + call("write_file", "{\"path\": \"c.txt\", \"content\": \"a.txt b.txt\"}")
+        let informed = call("write_file", "{\"path\": \"c.txt\", \"content\": \"Hello.\\nBye.\"}")
+        let backend = ScriptedBackend(blind, informed, "Done.")
+        let (r, _) = await run(backend, in: t, approver: AllowlistApprover(writes: ["c.txt"]))
+        #expect(r.stats.writesHeld == 1 && t.read("c.txt") == "Hello.\nBye.")
+        #expect(results(backend, step: 1) == ["Hello.", "Bye.", AgentLoop.heldWriteText("write_file")])
+    }
+
+    @Test func writeAloneOrAfterAnEarlierTurnRuns() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "Hello.")
+        let backend = ScriptedBackend(
+            call("read_file", "{\"path\": \"a.txt\"}"), call("write_file", "{\"path\": \"c.txt\", \"content\": \"Hello.\"}"), "Done.")
+        let (r, _) = await run(backend, in: t, approver: AllowlistApprover(writes: ["c.txt"]))
+        #expect(r.stats.writesHeld == 0 && t.read("c.txt") == "Hello.")
+    }
+
+    @Test func holdingWritesCanBeTurnedOff() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "Hello.")
+        var config = AgentLoop.Config()
+        config.holdWritesAfterReads = false
+        let turn = call("read_file", "{\"path\": \"a.txt\"}") + call("write_file", "{\"path\": \"c.txt\", \"content\": \"x\"}")
+        let (r, _) = await run(ScriptedBackend(turn, "Done."), in: t, approver: AllowlistApprover(writes: ["c.txt"]), config: config)
+        #expect(r.stats.writesHeld == 0 && t.read("c.txt") == "x")
     }
 
     @Test func invalidCallGetsOneRepromptThenTheRunStops() async throws {

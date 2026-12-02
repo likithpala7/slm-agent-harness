@@ -26,8 +26,11 @@ struct AgentOptions: ParsableArguments {
     @Flag(help: "Let the model reason in a <think> block each turn (more tokens; local backend only).")
     var thinking = false
 
-    @Option(help: "Comma-separated tools to offer (default: all of read_file, list_dir, search_files, write_file, run_shell).")
+    @Option(help: "Comma-separated tools to offer (default: all of read_file, list_dir, search_files, edit_file, write_file, run_shell).")
     var tools: String?
+
+    @Flag(name: .customLong("no-hold-writes"), help: "Run a write even when the same turn read first (to compare).")
+    var noHoldWrites = false
 
     @Flag(name: .customLong("no-answer-only"), help: "When stuck, stop instead of forcing one plain-text answer (to compare).")
     var noAnswerOnly = false
@@ -111,6 +114,7 @@ struct AgentOptions: ParsableArguments {
         config.options = generationOptions
         config.blockRepeatedCalls = !noRepeatGuard
         config.answerOnlyWhenStuck = !noAnswerOnly
+        config.holdWritesAfterReads = !noHoldWrites
         if let systemFile {
             do { config.systemPrompt = try String(contentsOfFile: systemFile, encoding: .utf8) } catch {
                 throw ValidationError("can't read --system-file \(systemFile)")
@@ -129,7 +133,7 @@ struct AgentOptions: ParsableArguments {
     var samplingSummary: String {
         let o = generationOptions
         return "temp \(o.temperature), top-p \(o.topP), top-k \(o.topK), presence \(o.presencePenalty), seed \(seed), "
-            + "history \(history)\(thinking ? ", thinking" : "")\(noRepeatGuard ? ", no repeat guard" : "")\(noAnswerOnly ? ", no answer-only" : "")"
+            + "history \(history)\(thinking ? ", thinking" : "")\(noRepeatGuard ? ", no repeat guard" : "")\(noAnswerOnly ? ", no answer-only" : "")\(noHoldWrites ? ", no hold-writes" : "")"
             + (tools.map { ", tools \($0)" } ?? "")
             + (systemFile.map { ", system prompt from \($0)" } ?? "")
     }

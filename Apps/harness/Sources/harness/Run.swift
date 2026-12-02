@@ -186,6 +186,7 @@ final class Printer: @unchecked Sendable {
             if s.calls > 0 { parts.append("\(s.calls) call\(s.calls == 1 ? "" : "s")") }
             if s.repaired + s.invalid + s.denied > 0 { parts.append("repaired \(s.repaired), invalid \(s.invalid), denied \(s.denied)") }
             if s.answerOnlyTurns > 0 { parts.append("answer-only turn") }
+            if s.writesHeld > 0 { parts.append("\(s.writesHeld) write\(s.writesHeld == 1 ? "" : "s") held until reads were seen") }
             if s.repeatsBlocked > 0 { parts.append("\(s.repeatsBlocked) repeated call\(s.repeatsBlocked == 1 ? "" : "s") not run") }
             parts.append("\(s.generatedTokens) tokens out, \(reuse)% of prompt reused")
             parts.append(String(format: "%.1f s", s.seconds))

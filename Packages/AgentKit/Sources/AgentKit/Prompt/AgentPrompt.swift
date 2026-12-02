@@ -76,6 +76,22 @@ public enum AgentPrompt {
     /// measured; `searchFiles` came later and is measured by the eval set.
     public static let builtinTools = [readFile, listDir, writeFile, runShell]
 
+    public static let editFile = ToolSchema(
+        name: "edit_file",
+        description: "Replace one exact piece of text in a file with new text. For small changes, "
+            + "use this instead of rewriting the whole file with write_file. The user sees the change and approves it first.",
+        parameters: [
+            "type": "object",
+            "properties": [
+                "path": ["type": "string", "description": "File path, relative to the workspace"],
+                "old_text": [
+                    "type": "string", "description": "The exact text to replace, copied from the file. It must appear exactly once",
+                ],
+                "new_text": ["type": "string", "description": "The text to put in its place"],
+            ],
+            "required": ["path", "old_text", "new_text"],
+        ])
+
     public static let searchFiles = ToolSchema(
         name: "search_files",
         description: "Search the text files in a workspace folder for a word or phrase. "

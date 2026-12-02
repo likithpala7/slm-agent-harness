@@ -67,6 +67,8 @@ public struct RunStats: Sendable, Equatable, Codable {
     public var nudges = 0
     /// Identical calls the repeat guard didn't run.
     public var repeatsBlocked = 0
+    /// Writes held because the same turn read first (see `holdWritesAfterReads`).
+    public var writesHeld = 0
     /// Turns run with tool calls made impossible, after the run got stuck.
     public var answerOnlyTurns = 0
     public var promptTokens = 0

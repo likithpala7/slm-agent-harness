@@ -98,13 +98,18 @@ public struct ToolRegistry: Sendable {
         workspace: Workspace, approver: any Approver, limits: ToolLimits = .init(), only: [String]? = nil
     ) -> ToolRegistry {
         let all: [any Tool] = [
-            ReadFile(limits: limits), ListDir(limits: limits), SearchFiles(limits: limits), WriteFile(), RunShell(limits: limits),
+            ReadFile(limits: limits), ListDir(limits: limits), SearchFiles(limits: limits), EditFile(), WriteFile(),
+            RunShell(limits: limits),
         ]
         let kept = only.map { names in all.filter { names.contains($0.schema.name) } } ?? all
         return ToolRegistry(tools: kept, workspace: workspace, approver: approver)
     }
 
-    public static let builtinNames = ["read_file", "list_dir", "search_files", "write_file", "run_shell"]
+    public static let builtinNames = ["read_file", "list_dir", "search_files", "edit_file", "write_file", "run_shell"]
+
+    /// Tools that change a file's contents; their content is typically based on
+    /// what was read (the loop's hold rule, allowlists by path).
+    public static let fileWriters: Set<String> = ["write_file", "edit_file"]
 
     public var schemas: [ToolSchema] { tools.map(\.schema) }
 

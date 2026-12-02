@@ -44,7 +44,11 @@ struct Workflow: AsyncParsableCommand {
         let task = Task {
             await runner.run(name, args) { event in
                 writer.write(event)
-                if case .loopMessage(_, "workflow", let text) = event { out.line("· \(text)") } else { out.show(event) }
+                switch event {
+                case .loopMessage(_, "workflow", let text): out.line("· \(text)")
+                case .runFinished(_, let stats) where stats.steps == 0: break  // no model calls: nothing to summarize
+                default: out.show(event)
+                }
             }
         }
         let interrupts = cancelOnInterrupt(task, printer: out)

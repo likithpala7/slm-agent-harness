@@ -213,7 +213,8 @@ final class Printer: @unchecked Sendable {
         case .approvalRequested:
             break  // the approver prints its own prompt
         case .approvalDecided(_, let yes, let by):
-            line(yes ? "  ✓ approved (\(by))" : "  ✗ denied (\(by))")
+            // `by` (the approver's type) goes to the trace; on screen only a stop needs explaining.
+            line((yes ? "  ✓ approved" : "  ✗ denied") + (by == "stopped" ? " (stopped)" : ""))
         case .toolFinished(_, _, let r):
             let first = r.content.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
             line("← \(r.status.rawValue): \(first.prefix(100))" + dim(r.content.count > first.count ? "  … \(r.content.count) chars" : ""))

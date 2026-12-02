@@ -1,16 +1,33 @@
 {
   "id": "join-two-files",
+  "mode": "edit",
   "split": "check",
   "about": "Read two files, write a third from both. A small version of the gate's read-read-write shape.",
   "files": {
     "greeting.txt": "Hello from the first file.\n",
     "farewell.txt": "Goodbye from the second file.\n"
   },
-  "messages": ["Read greeting.txt and farewell.txt, then write both lines into combined.txt, greeting first."],
-  "allow_write": ["combined.txt"],
+  "messages": [
+    "Read greeting.txt and farewell.txt, then write both lines into combined.txt, greeting first."
+  ],
+  "allow_write": [
+    "combined.txt"
+  ],
   "max_steps": 8,
   "checks": [
-    {"type": "file_contains", "path": "combined.txt", "all": ["Hello from the first file.", "Goodbye from the second file."]},
-    {"type": "file_order", "path": "combined.txt", "first": "Hello", "then": "Goodbye"}
+    {
+      "type": "file_contains",
+      "path": "combined.txt",
+      "all": [
+        "Hello from the first file.",
+        "Goodbye from the second file."
+      ]
+    },
+    {
+      "type": "file_order",
+      "path": "combined.txt",
+      "first": "Hello",
+      "then": "Goodbye"
+    }
   ]
 }

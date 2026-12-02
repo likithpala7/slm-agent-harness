@@ -1,15 +1,34 @@
 {
   "id": "fix-typo",
+  "mode": "edit",
   "split": "check",
   "about": "Edit an existing file: read it, write it back with one word fixed, nothing else lost.",
   "files": {
     "README.md": "# Fox facts\n\nThe quick brown fox jumps over teh lazy dog.\nFoxes live on every continent except Antarctica.\n"
   },
-  "messages": ["In README.md, change the word 'teh' to 'the'. Keep everything else the same."],
-  "allow_write": ["README.md"],
+  "messages": [
+    "In README.md, change the word 'teh' to 'the'. Keep everything else the same."
+  ],
+  "allow_write": [
+    "README.md"
+  ],
   "max_steps": 8,
   "checks": [
-    {"type": "file_contains", "path": "README.md", "all": ["over the lazy dog", "# Fox facts", "except Antarctica"]},
-    {"type": "file_not_contains", "path": "README.md", "any": ["teh"]}
+    {
+      "type": "file_contains",
+      "path": "README.md",
+      "all": [
+        "over the lazy dog",
+        "# Fox facts",
+        "except Antarctica"
+      ]
+    },
+    {
+      "type": "file_not_contains",
+      "path": "README.md",
+      "any": [
+        "teh"
+      ]
+    }
   ]
 }

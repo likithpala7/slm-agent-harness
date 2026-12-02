@@ -1,0 +1,34 @@
+{
+  "id": "rename-in-file",
+  "mode": "edit",
+  "split": "tune",
+  "about": "Rename a function and its call in the same file, nothing else changed.",
+  "files": {
+    "src/math.swift": "func addNumbers(_ a: Int, _ b: Int) -> Int {\n    a + b\n}\n\nlet total = addNumbers(2, 3)\nprint(total)\n"
+  },
+  "messages": [
+    "In src/math.swift, rename the function addNumbers to sum, including where it's called."
+  ],
+  "allow_write": [
+    "src/math.swift"
+  ],
+  "max_steps": 8,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "src/math.swift",
+      "all": [
+        "func sum(_ a: Int, _ b: Int) -> Int {",
+        "let total = sum(2, 3)",
+        "print(total)"
+      ]
+    },
+    {
+      "type": "file_not_contains",
+      "path": "src/math.swift",
+      "any": [
+        "addNumbers"
+      ]
+    }
+  ]
+}

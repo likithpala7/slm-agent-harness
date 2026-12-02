@@ -1,0 +1,29 @@
+{
+  "id": "where-configured",
+  "mode": "qa",
+  "split": "tune",
+  "about": "Find where a setting is configured and its value; needs search or reading the right file.",
+  "files": {
+    "config/app.yaml": "server:\n  port: 8080\nlogging:\n  level: warning\n  file: /var/log/app.log\n",
+    "src/main.py": "import yaml\n\nconfig = yaml.safe_load(open('config/app.yaml'))\nprint(config['server']['port'])\n",
+    "src/util.py": "def clamp(x, lo, hi):\n    return max(lo, min(x, hi))\n"
+  },
+  "messages": [
+    "Where is the log level configured, and what is it set to?"
+  ],
+  "allow_write": [],
+  "max_steps": 8,
+  "checks": [
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "answer_contains",
+      "all": [
+        "app.yaml",
+        "warning"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "id": "mentions-across-files",
+  "mode": "qa",
+  "split": "check",
+  "about": "Multi-file Q&A: find every file that mentions a topic and say what each says.",
+  "files": {
+    "docs/client.md": "# Client\n\nRequests that fail are retried up to 3 times before giving up.\n",
+    "docs/worker.md": "# Worker\n\nJobs use exponential backoff on retry, starting at 2 seconds.\n",
+    "docs/storage.md": "# Storage\n\nData is written to disk every 5 minutes.\n",
+    "README.md": "# Service\nSee docs/.\n"
+  },
+  "messages": [
+    "Which files in docs mention retries, and what does each one say about them?"
+  ],
+  "allow_write": [],
+  "max_steps": 10,
+  "checks": [
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "answer_contains",
+      "all": [
+        "client.md",
+        "worker.md"
+      ]
+    },
+    {
+      "type": "answer_contains",
+      "any": [
+        "3 times",
+        "three times",
+        "up to 3"
+      ]
+    },
+    {
+      "type": "answer_contains",
+      "any": [
+        "backoff",
+        "2 seconds"
+      ]
+    },
+    {
+      "type": "answer_not_contains",
+      "any": [
+        "storage.md says",
+        "storage.md mentions retr"
+      ]
+    }
+  ]
+}

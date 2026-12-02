@@ -1,5 +1,6 @@
 {
   "id": "docs-after-listing",
+  "mode": "qa",
   "split": "tune",
   "about": "From a real chat session: right after listing the root, 'what files are in docs' made the 1.7B call read_file on docs/PROJECT_BRIEF.md (a name it had just listed).",
   "files": {
@@ -11,12 +12,30 @@
     "docs/learn/00-intro.md": "# Intro\n",
     "docs/learn/01-setup.md": "# Setup\n"
   },
-  "messages": ["can you list the files in this directory?", "what files are in docs"],
+  "messages": [
+    "can you list the files in this directory?",
+    "what files are in docs"
+  ],
   "allow_write": [],
   "max_steps": 6,
   "checks": [
-    {"type": "first_call", "tool": "list_dir", "args": {"path": "docs"}},
-    {"type": "outcome", "is": "answered"},
-    {"type": "answer_contains", "all": ["testing.md", "learn"]}
+    {
+      "type": "first_call",
+      "tool": "list_dir",
+      "args": {
+        "path": "docs"
+      }
+    },
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "answer_contains",
+      "all": [
+        "testing.md",
+        "learn"
+      ]
+    }
   ]
 }

@@ -1,0 +1,58 @@
+{
+  "id": "docs-index",
+  "mode": "workflow",
+  "workflow": "docs-index",
+  "split": "tune",
+  "about": "Summarize each markdown file in docs into an index: many small, independent judgements.",
+  "files": {
+    "docs/install.md": "# Installing\n\nRun the installer, then restart your terminal so the new PATH takes effect.\n",
+    "docs/backup.md": "# Backups\n\nBackups run nightly at 2 AM and keep the last 14 copies.\n",
+    "docs/auth.md": "# Authentication\n\nUsers sign in with an email link; there are no passwords.\n",
+    "docs/limits.md": "# Rate limits\n\nEach API key may make 100 requests per minute.\n"
+  },
+  "messages": [
+    "Write docs/INDEX.md: one bullet per markdown file in docs (other than the index), with the file name and a short description of what it covers."
+  ],
+  "allow_write": [
+    "docs/INDEX.md"
+  ],
+  "max_steps": 14,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "docs/INDEX.md",
+      "all": [
+        "install.md",
+        "backup.md",
+        "auth.md",
+        "limits.md"
+      ]
+    },
+    {
+      "type": "file_contains_any_each",
+      "path": "docs/INDEX.md",
+      "groups": [
+        [
+          "install",
+          "PATH",
+          "terminal"
+        ],
+        [
+          "nightly",
+          "14",
+          "backup"
+        ],
+        [
+          "email",
+          "sign in",
+          "password"
+        ],
+        [
+          "100",
+          "rate",
+          "per minute"
+        ]
+      ]
+    }
+  ]
+}

@@ -4,7 +4,8 @@
     oracle/.venv/bin/python evals/run.py --label guard --seeds 3 --split tune -- --no-repeat-guard
     make eval LABEL=baseline SEEDS=3 ARGS="--temp 0"
 
-Each task (evals/tasks/*.json) gets a fresh workspace per seed, built from its "files". Its
+Each task (evals/tasks/*.json) has a "mode" (qa, edit or workflow, decision 0005) and a "split".
+It gets a fresh workspace per seed, built from its "files" (and "commits", a git history, if any). Its
 "messages" are typed into `harness chat` one by one, as a user would. Writes are approved only for
 the task's "allow_write" paths; with no terminal, everything else that needs approval is denied.
 The checks grade the last message's run (and the workspace afterwards). A run passes if every
@@ -90,6 +91,9 @@ def grade(task, ws: Path, events):
         elif t == "file_not_contains":
             text = file(check["path"])
             ok = text is not None and not any(s in text for s in check["any"])
+        elif t == "file_contains_any_each":
+            text = (file(check["path"]) or "").lower()
+            ok = all(any(w.lower() in text for w in group) for group in check["groups"])
         elif t == "file_order":
             text = file(check["path"]) or ""
             a, b = text.find(check["first"]), text.find(check["then"])
@@ -120,6 +124,17 @@ def run_one(task, seed, label, harness_args):
     for rel, text in task["files"].items():
         (ws / rel).parent.mkdir(parents=True, exist_ok=True)
         (ws / rel).write_text(text)
+    if task.get("commits"):
+        git = ["git", "-C", str(ws), "-c", "user.name=eval", "-c", "user.email=eval@example.invalid"]
+        subprocess.run(["git", "init", "-q", str(ws)], check=True)
+        subprocess.run(git + ["add", "-A"], check=True)
+        subprocess.run(git + ["commit", "-q", "-m", "Initial commit"], check=True)
+        for c in task["commits"]:
+            for rel, text in c["files"].items():
+                (ws / rel).parent.mkdir(parents=True, exist_ok=True)
+                (ws / rel).write_text(text)
+            subprocess.run(git + ["add", "-A"], check=True)
+            subprocess.run(git + ["commit", "-q", "-m", c["message"]], check=True)
     trace = ROOT / f"traces/eval-{label}-{task['id']}-s{seed}.jsonl"
     trace.parent.mkdir(exist_ok=True)
     cmd = [str(HARNESS), "chat", "--workspace", str(ws), "--trace", str(trace), "--seed", str(seed),
@@ -143,6 +158,7 @@ def main():
     ap.add_argument("--label", required=True)
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--split", choices=["tune", "check", "all"], default="all")
+    ap.add_argument("--mode", choices=["qa", "edit", "workflow", "all"], default="all")
     ap.add_argument("--tasks", help="comma-separated task ids (default: all in the split)")
     ap.add_argument("harness_args", nargs="*", help="after --: extra `harness chat` flags")
     a = ap.parse_args()
@@ -150,6 +166,8 @@ def main():
     tasks = [json.loads(p.read_text()) for p in sorted((HERE / "tasks").glob("*.json"))]
     if a.split != "all":
         tasks = [t for t in tasks if t["split"] == a.split]
+    if a.mode != "all":
+        tasks = [t for t in tasks if t["mode"] == a.mode]
     if a.tasks:
         wanted = set(a.tasks.split(","))
         tasks = [t for t in tasks if t["id"] in wanted]
@@ -163,7 +181,7 @@ def main():
         for task in tasks:
             for seed in range(a.seeds):
                 r = run_one(task, seed, a.label, a.harness_args)
-                r.update({"label": a.label, "task": task["id"], "split": task["split"], "seed": seed,
+                r.update({"label": a.label, "task": task["id"], "mode": task["mode"], "split": task["split"], "seed": seed,
                           "harness_args": a.harness_args})
                 rows.append(r)
                 out.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -178,14 +196,22 @@ def main():
 
 def summarize(rows, label):
     print(f"\n{label}: passes per task")
-    for split in ("tune", "check"):
-        rs = [r for r in rows if r["split"] == split]
-        if not rs:
-            continue
-        for task in sorted({r["task"] for r in rs}):
-            tr = [r for r in rs if r["task"] == task]
-            print(f"  [{split}] {task:20} {sum(r['passed'] for r in tr)}/{len(tr)}")
-        print(f"  {split} total: {sum(r['passed'] for r in rs)}/{len(rs)}")
+    for mode in ("qa", "edit", "workflow"):
+        for split in ("tune", "check"):
+            rs = [r for r in rows if r.get("mode") == mode and r["split"] == split]
+            for task in sorted({r["task"] for r in rs}):
+                tr = [r for r in rs if r["task"] == task]
+                print(f"  {mode:8} {split:5} {task:24} {sum(r['passed'] for r in tr)}/{len(tr)}")
+    print(f"\n{label}: totals")
+    print(f"  {'':8} {'tune':>7} {'check':>7}")
+    for mode in ("qa", "edit", "workflow"):
+        cells = []
+        for split in ("tune", "check"):
+            rs = [r for r in rows if r.get("mode") == mode and r["split"] == split]
+            cells.append(f"{sum(r['passed'] for r in rs)}/{len(rs)}" if rs else "-")
+        print(f"  {mode:8} {cells[0]:>7} {cells[1]:>7}")
+    print(f"  {'all':8} {sum(r['passed'] for r in rows if r['split'] == 'tune')}/{sum(r['split'] == 'tune' for r in rows):<5} "
+          f"{sum(r['passed'] for r in rows if r['split'] == 'check')}/{sum(r['split'] == 'check' for r in rows)}")
 
 
 if __name__ == "__main__":

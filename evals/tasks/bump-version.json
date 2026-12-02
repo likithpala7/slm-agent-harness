@@ -1,0 +1,34 @@
+{
+  "id": "bump-version",
+  "mode": "edit",
+  "split": "check",
+  "about": "Change one value in a JSON file, keeping the rest intact.",
+  "files": {
+    "package.json": "{\n  \"name\": \"tiny-app\",\n  \"version\": \"1.4.2\",\n  \"private\": true,\n  \"scripts\": {\n    \"test\": \"node test.js\"\n  }\n}\n"
+  },
+  "messages": [
+    "Bump the version in package.json from 1.4.2 to 1.5.0."
+  ],
+  "allow_write": [
+    "package.json"
+  ],
+  "max_steps": 8,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "package.json",
+      "all": [
+        "\"version\": \"1.5.0\"",
+        "\"name\": \"tiny-app\"",
+        "\"test\": \"node test.js\""
+      ]
+    },
+    {
+      "type": "file_not_contains",
+      "path": "package.json",
+      "any": [
+        "1.4.2"
+      ]
+    }
+  ]
+}

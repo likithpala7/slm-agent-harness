@@ -1,5 +1,6 @@
 {
   "id": "long-reads",
+  "mode": "qa",
   "split": "tune",
   "about": "Reads four ~4,000-character files with a 4,000-token budget, then needs a fact from the first one. Passes only if compaction keeps the run going and the model recovers what was removed (re-reading it).",
   "files": {

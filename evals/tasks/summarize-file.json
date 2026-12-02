@@ -1,18 +1,44 @@
 {
   "id": "summarize-file",
+  "mode": "qa",
   "split": "tune",
   "about": "Read one file and summarize it. In harness chat the 1.7B read the file, then kept calling tools instead of answering.",
   "files": {
     "design.md": "# Cache design\n\nThe service keeps recent query results in an in-memory LRU cache.\n\n## Size\nThe cache holds at most 10,000 entries. When it is full, the least recently used entry is evicted.\n\n## Expiry\nEvery entry expires after 15 minutes, even if it is used often, so stale prices never live long.\n\n## Invalidation\nWhen a price changes, the writer publishes an event and every server drops the matching entry.\n"
   },
-  "messages": ["Read design.md and summarize it in 3 bullets."],
+  "messages": [
+    "Read design.md and summarize it in 3 bullets."
+  ],
   "allow_write": [],
   "max_steps": 6,
   "checks": [
-    {"type": "outcome", "is": "answered"},
-    {"type": "called", "tool": "read_file"},
-    {"type": "answer_contains", "any": ["10,000", "10000", "ten thousand"]},
-    {"type": "answer_contains", "any": ["15 minutes", "15-minute", "fifteen minutes"]},
-    {"type": "max_calls", "n": 3}
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "called",
+      "tool": "read_file"
+    },
+    {
+      "type": "answer_contains",
+      "any": [
+        "10,000",
+        "10000",
+        "ten thousand"
+      ]
+    },
+    {
+      "type": "answer_contains",
+      "any": [
+        "15 minutes",
+        "15-minute",
+        "fifteen minutes"
+      ]
+    },
+    {
+      "type": "max_calls",
+      "n": 3
+    }
   ]
 }

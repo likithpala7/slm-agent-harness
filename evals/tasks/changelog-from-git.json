@@ -1,0 +1,71 @@
+{
+  "id": "changelog-from-git",
+  "mode": "workflow",
+  "workflow": "changelog",
+  "split": "check",
+  "about": "Write release notes from git history. The open loop needs `git log` (shell, denied in evals), so this is a workflow task.",
+  "files": {
+    "README.md": "# Tiny app\n"
+  },
+  "commits": [
+    {
+      "message": "Add CSV export to the reports page",
+      "files": {
+        "src/export.py": "def to_csv(rows):\n    return '\\n'.join(','.join(r) for r in rows)\n"
+      }
+    },
+    {
+      "message": "Fix crash when the input file is empty",
+      "files": {
+        "src/read.py": "def read(path):\n    text = open(path).read()\n    return text.splitlines() if text else []\n"
+      }
+    },
+    {
+      "message": "Speed up search by caching the index",
+      "files": {
+        "src/search.py": "_cache = {}\n"
+      }
+    }
+  ],
+  "messages": [
+    "Write CHANGELOG.md for the next release from the git history: group the changes under Added, Fixed and Changed."
+  ],
+  "allow_write": [
+    "CHANGELOG.md"
+  ],
+  "max_steps": 10,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "CHANGELOG.md",
+      "all": [
+        "Added",
+        "Fixed"
+      ]
+    },
+    {
+      "type": "file_contains_any_each",
+      "path": "CHANGELOG.md",
+      "groups": [
+        [
+          "CSV",
+          "export"
+        ],
+        [
+          "empty",
+          "crash"
+        ],
+        [
+          "cach",
+          "search"
+        ]
+      ]
+    },
+    {
+      "type": "file_order",
+      "path": "CHANGELOG.md",
+      "first": "Fixed",
+      "then": "empty"
+    }
+  ]
+}

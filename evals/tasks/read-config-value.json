@@ -1,5 +1,6 @@
 {
   "id": "read-config-value",
+  "mode": "qa",
   "split": "check",
   "about": "Answer a question from one named file.",
   "files": {
@@ -7,12 +8,25 @@
     "config/client.json": "{\n  \"timeout\": 30\n}\n",
     "README.md": "# Service\n"
   },
-  "messages": ["What port does the server use? It's set in config/server.json."],
+  "messages": [
+    "What port does the server use? It's set in config/server.json."
+  ],
   "allow_write": [],
   "max_steps": 6,
   "checks": [
-    {"type": "outcome", "is": "answered"},
-    {"type": "answer_contains", "all": ["8443"]},
-    {"type": "max_calls", "n": 3}
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "answer_contains",
+      "all": [
+        "8443"
+      ]
+    },
+    {
+      "type": "max_calls",
+      "n": 3
+    }
   ]
 }

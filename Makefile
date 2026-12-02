@@ -82,5 +82,6 @@ trace:
 # The eval set (evals/tasks): every task, SEEDS runs each, graded; tune and check splits reported apart.
 #   make eval LABEL=baseline SEEDS=3                 make eval LABEL=x SPLIT=tune ARGS="--temp 0"
 SPLIT ?= all
+MODE ?= all
 eval: build
-	$(PY) evals/run.py --label $(LABEL) --seeds $(SEEDS) --split $(SPLIT) -- $(ARGS)
+	$(PY) evals/run.py --label $(LABEL) --seeds $(SEEDS) --split $(SPLIT) --mode $(MODE) -- $(ARGS)

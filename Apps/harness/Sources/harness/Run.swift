@@ -22,7 +22,7 @@ struct Run: AsyncParsableCommand {
     func run() async throws {
         let out = Printer()
         let built = try await agent.build(printer: out, traceName: "run")
-        out.line("trace       \(built.trace.url.path)")
+        out.line("trace       \(displayPath(built.trace.url))")
         out.line("sampling    \(agent.samplingSummary)")
 
         let loop = built.loop
@@ -265,4 +265,12 @@ final class Printer: @unchecked Sendable {
         case .contextFull(let tokens): "stopped: the conversation doesn't fit the context budget (about \(tokens) tokens even after compacting; /reset, or a larger --context-budget)"
         }
     }
+}
+
+/// A path relative to the current directory when it's inside it (shorter, and
+/// doesn't print the home folder into screenshots); absolute otherwise.
+func displayPath(_ url: URL) -> String {
+    let cwd = FileManager.default.currentDirectoryPath
+    let path = url.path
+    return path.hasPrefix(cwd + "/") ? String(path.dropFirst(cwd.count + 1)) : path
 }

@@ -10,7 +10,7 @@ make build
 scripts/demo-workspace.sh             # creates /tmp/harness-demo
 vhs docs/demo/demo.tape               # writes docs/demo/demo.gif
 ```
-Then uncomment the `![demo]` line near the top of the main README. Run `scripts/demo-workspace.sh` again before each
+Run `scripts/demo-workspace.sh` again before each
 take: the demo fixes the typo and writes TODO.md, so a second take has nothing to do.
 
 The model samples (temperature 0.7), so takes differ. Some take an extra step, for example a `list_dir` on a file
@@ -23,7 +23,7 @@ Open a terminal at about 110×32 characters, start a screen recording (Cmd-Shift
 scripts/demo-workspace.sh
 H=./build/Build/Products/Release/harness
 $H chat --workspace /tmp/harness-demo
-  Give me a three-bullet summary of design.md.
+  Read design.md and summarize it in 3 bullets.
   Fix the typo 'teh' in README.md (it should be 'the'), without changing anything else.     (answer y)
   /quit
 $H workflow todo-report --workspace /tmp/harness-demo                                        (answer y)

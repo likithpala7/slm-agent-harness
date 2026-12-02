@@ -10,9 +10,9 @@ No agent frameworks and no inference library: the Qwen3 forward pass, KV cache, 
 parser, agent loop and tools are all written here. The model runs on the Mac's GPU through
 [MLX](https://github.com/ml-explore/mlx-swift).
 
-<!-- Demo: see docs/demo/README.md to record it, then uncomment:
-![demo](docs/demo/demo.gif)
--->
+![Demo: a question answered with read_file, a typo fixed with a diff and approval, and the todo-report workflow](docs/demo/demo.gif)
+
+*Real-time recording of the 1.7B model on the MacBook Air ([how it's made](docs/demo/README.md)).*
 
 ```
 › Fix the typo 'teh' in README.md (it should be 'the'), without changing anything else.

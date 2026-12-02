@@ -76,7 +76,7 @@ struct Chat: AsyncParsableCommand {
                 case "/tools":
                     for t in loop.tools.schemas { out.line("\(t.name): \(t.description)\n  \(t.parameters.jsonText)") }
                 case "/stats": out.line(state.summary)
-                case "/trace": out.line(writer.url.path)
+                case "/trace": out.line(displayPath(writer.url))
                 default: out.line("unknown command; /help lists them")
                 }
                 continue

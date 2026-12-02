@@ -38,7 +38,7 @@ struct Workflow: AsyncParsableCommand {
         let runner = WorkflowRunner(backend: built.loop.backend, tools: built.loop.tools, options: agent.generationOptions)
         let defaultOutput = ["todo-report": "TODO.md", "docs-index": (folder == "." ? "" : folder + "/") + "INDEX.md",
                              "changelog": "CHANGELOG.md"][name]!
-        out.line("workflow \(name) · \(built.loop.backend.name) · trace \(writer.url.path)")
+        out.line("workflow \(name) · \(built.loop.backend.name) · trace \(displayPath(writer.url))")
         let args = WorkflowRunner.Arguments(output: output ?? defaultOutput, folder: folder)
         let name = self.name
         let task = Task {

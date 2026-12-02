@@ -1,0 +1,1 @@
+Find every TODO comment in the Swift files under src and write them to TODO.md in the workspace root as a bullet list, with the file name for each.

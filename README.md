@@ -15,6 +15,8 @@ make build
 ./build/Build/Products/Release/harness run --workspace /path/to/folder "What does notes.txt say?"
 ```
 
+To test it yourself, from unit tests to agent pass rates: `docs/testing.md`.
+
 Always build through `make`: it sets `MTL_FAST_MATH=NO`, without which results drift from the oracle
 (`docs/decisions/0001-metal-fast-math.md`).
 

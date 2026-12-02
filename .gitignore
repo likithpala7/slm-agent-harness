@@ -14,3 +14,6 @@ models/
 
 # Agent run traces (harness run)
 traces/
+
+# Your own gate runs (frozen results live in experiments/)
+evals/gate/results/

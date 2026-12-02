@@ -14,7 +14,7 @@ XCB     := DEVELOPER_DIR=$(XCODE) xcodebuild -quiet -jobs $(JOBS) \
 
 PY := oracle/.venv/bin/python
 
-.PHONY: build spike generate serve test test-agent test-inference test-backend models fixtures
+.PHONY: build spike generate serve test test-agent test-inference test-backend models fixtures gate gate-workspace trace
 
 models:
 	grep -v '^#' oracle/models.txt | while read repo rev dir; do \
@@ -62,3 +62,19 @@ PORT  ?= 8080
 serve:
 	$(PY) -m mlx_lm server --model $(MODEL) --port $(PORT) \
 	  --chat-template '{% for m in messages %}{{ m.content }}{% endfor %}'
+
+# --- Trying the agent yourself (docs/testing.md) ---
+# The M1 gate task, SEEDS runs, graded:   make gate LABEL=baseline SEEDS=10
+# Compare a setting:                      make gate LABEL=as-gen SEEDS=10 ARGS="--history as-generated"
+LABEL ?= baseline
+SEEDS ?= 10
+gate: build
+	evals/gate/run.sh $(LABEL) $(SEEDS) $(ARGS)
+
+# The gate project in a folder of your choice, to run by hand:   make gate-workspace DIR=/tmp/gate-ws
+gate-workspace:
+	evals/gate/workspace.sh $(DIR)
+
+# A run's trace, step by step:   make trace TRACE=traces/gate-baseline-s0.jsonl   (ARGS=--raw for full output)
+trace:
+	@$(PY) evals/trace.py $(TRACE) $(ARGS)

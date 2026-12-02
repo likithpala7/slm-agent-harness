@@ -29,5 +29,22 @@
       ]
     }
   ],
-  "workflow": "todo-report"
+  "workflow": "todo-report",
+  "variants": [
+    [
+      "Find every TODO comment in the Swift files under src and write them to TODO.md in the workspace root as a bullet list, with the file name for each."
+    ],
+    [
+      "Collect all the TODO comments from the .swift files in src into a new file TODO.md at the top of the workspace: one bullet per TODO, saying which file it's in."
+    ],
+    [
+      "Make a TODO.md in the workspace root that lists each TODO comment found in src's Swift files, one per bullet, with its file name."
+    ]
+  ],
+  "workflow_args": [
+    "--output",
+    "TODO.md",
+    "--folder",
+    "src"
+  ]
 }

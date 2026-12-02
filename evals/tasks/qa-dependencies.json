@@ -1,0 +1,48 @@
+{
+  "id": "qa-dependencies",
+  "mode": "qa",
+  "split": "check",
+  "about": "List items from a dependency file without inventing extras.",
+  "files": {
+    "requirements.txt": "requests==2.32.0\nrich==13.7.1\npyyaml==6.0.1\n",
+    "app.py": "import requests\n"
+  },
+  "variants": [
+    [
+      "Which packages does requirements.txt list?"
+    ],
+    [
+      "What are this project's Python dependencies?"
+    ],
+    [
+      "Tell me every package in requirements.txt."
+    ]
+  ],
+  "max_steps": 6,
+  "checks": [
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "answer_contains",
+      "all": [
+        "requests",
+        "rich",
+        "pyyaml"
+      ]
+    },
+    {
+      "type": "answer_not_contains",
+      "any": [
+        "numpy",
+        "flask",
+        "django"
+      ]
+    }
+  ],
+  "messages": [
+    "Which packages does requirements.txt list?"
+  ],
+  "allow_write": []
+}

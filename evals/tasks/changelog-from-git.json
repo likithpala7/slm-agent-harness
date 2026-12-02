@@ -2,8 +2,8 @@
   "id": "changelog-from-git",
   "mode": "workflow",
   "workflow": "changelog",
-  "split": "check",
-  "about": "Write release notes from git history. The open loop needs `git log` (shell, denied in evals), so this is a workflow task.",
+  "split": "tune",
+  "about": "Write release notes from git history. The open loop needs `git log` (shell, denied in evals), so this is a workflow task. (Was a check task until 2026-12-03; moved to tune after its failures were examined.)",
   "files": {
     "README.md": "# Tiny app\n"
   },
@@ -67,5 +67,20 @@
       "first": "Fixed",
       "then": "empty"
     }
+  ],
+  "variants": [
+    [
+      "Write CHANGELOG.md for the next release from the git history: group the changes under Added, Fixed and Changed."
+    ],
+    [
+      "Using the git log, create CHANGELOG.md with the changes sorted into Added, Fixed and Changed sections."
+    ],
+    [
+      "Turn the commit history into release notes in CHANGELOG.md, under the headings Added, Fixed and Changed."
+    ]
+  ],
+  "workflow_args": [
+    "--output",
+    "CHANGELOG.md"
   ]
 }

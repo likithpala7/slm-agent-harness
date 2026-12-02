@@ -1,0 +1,40 @@
+{
+  "id": "qa-function-args",
+  "mode": "qa",
+  "split": "check",
+  "about": "Report a function's parameters and defaults from source.",
+  "files": {
+    "src/db.py": "import socket\n\ndef connect(host, port=5432, timeout=10):\n    s = socket.create_connection((host, port), timeout)\n    return s\n\ndef close(conn):\n    conn.close()\n"
+  },
+  "variants": [
+    [
+      "What arguments does connect in src/db.py take, and what are their defaults?"
+    ],
+    [
+      "List the parameters of the connect function in src/db.py, with default values."
+    ],
+    [
+      "How do I call connect from src/db.py? Which parameters does it have and what are the defaults?"
+    ]
+  ],
+  "max_steps": 6,
+  "checks": [
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "answer_contains",
+      "all": [
+        "host",
+        "5432",
+        "timeout",
+        "10"
+      ]
+    }
+  ],
+  "messages": [
+    "What arguments does connect in src/db.py take, and what are their defaults?"
+  ],
+  "allow_write": []
+}

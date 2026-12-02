@@ -1,0 +1,38 @@
+{
+  "id": "qa-readme-port",
+  "mode": "qa",
+  "split": "check",
+  "about": "Answer from a README that contains several numbers; only one is the default port.",
+  "files": {
+    "README.md": "# Relay\n\nRelay forwards events between services. It was first released in 2019 and now handles 40 event types.\n\n## Running\n\nStart it with `relay serve`. By default it listens on port 9090; set RELAY_PORT to change it.\nLogs rotate every 7 days.\n",
+    "src/relay.py": "def serve():\n    pass\n"
+  },
+  "variants": [
+    [
+      "What port does Relay listen on by default, according to the README?"
+    ],
+    [
+      "Check the README: which port does the server use if I don't configure one?"
+    ],
+    [
+      "What's the default port for Relay? It's in README.md."
+    ]
+  ],
+  "max_steps": 6,
+  "checks": [
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "answer_contains",
+      "all": [
+        "9090"
+      ]
+    }
+  ],
+  "messages": [
+    "What port does Relay listen on by default, according to the README?"
+  ],
+  "allow_write": []
+}

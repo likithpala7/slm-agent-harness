@@ -25,5 +25,16 @@
         "Settings.swift"
       ]
     }
+  ],
+  "variants": [
+    [
+      "Which file defines the function parseConfig?"
+    ],
+    [
+      "Where is parseConfig defined?"
+    ],
+    [
+      "In which file is the parseConfig function written?"
+    ]
   ]
 }

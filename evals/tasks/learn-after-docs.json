@@ -1,8 +1,8 @@
 {
   "id": "learn-after-docs",
   "mode": "qa",
-  "split": "check",
-  "about": "From the same real session: after listing docs (which contains testing.md), 'what files are in the docs/learn folder' made it read docs/learn/testing.md.",
+  "split": "tune",
+  "about": "From the same real session: after listing docs (which contains testing.md), 'what files are in the docs/learn folder' made it read docs/learn/testing.md. (Was a check task until 2026-12-03; moved to tune after its failures were examined.)",
   "files": {
     "README.md": "# Demo project\n",
     "docs/testing.md": "# Testing\n",
@@ -37,5 +37,19 @@
         "02-tools.md"
       ]
     }
+  ],
+  "variants": [
+    [
+      "what files are in the docs folder",
+      "what files are in the docs/learn folder"
+    ],
+    [
+      "what's in docs?",
+      "and in docs/learn?"
+    ],
+    [
+      "list the docs folder",
+      "now list docs/learn"
+    ]
   ]
 }

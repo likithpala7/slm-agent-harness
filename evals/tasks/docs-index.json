@@ -54,5 +54,22 @@
         ]
       ]
     }
+  ],
+  "variants": [
+    [
+      "Write docs/INDEX.md: one bullet per markdown file in docs (other than the index), with the file name and a short description of what it covers."
+    ],
+    [
+      "Create an index of the docs folder in docs/INDEX.md, with one bullet per markdown file: its name and what it's about."
+    ],
+    [
+      "Make docs/INDEX.md listing every markdown file in docs with a one-line description of each."
+    ]
+  ],
+  "workflow_args": [
+    "--output",
+    "docs/INDEX.md",
+    "--folder",
+    "docs"
   ]
 }

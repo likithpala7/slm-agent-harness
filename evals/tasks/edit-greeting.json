@@ -1,0 +1,45 @@
+{
+  "id": "edit-greeting",
+  "mode": "edit",
+  "split": "check",
+  "about": "Change a string literal in a JavaScript file.",
+  "files": {
+    "app.js": "function greet(name) {\n  return 'Hello, ' + name + '!';\n}\n\nconsole.log(greet('world'));\n"
+  },
+  "variants": [
+    [
+      "In app.js, change the greeting from 'Hello' to 'Hi'."
+    ],
+    [
+      "Make greet in app.js say 'Hi' instead of 'Hello'."
+    ],
+    [
+      "Replace 'Hello' with 'Hi' in the greet function in app.js."
+    ]
+  ],
+  "allow_write": [
+    "app.js"
+  ],
+  "max_steps": 8,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "app.js",
+      "all": [
+        "'Hi, '",
+        "function greet(name) {",
+        "console.log(greet('world'));"
+      ]
+    },
+    {
+      "type": "file_not_contains",
+      "path": "app.js",
+      "any": [
+        "Hello"
+      ]
+    }
+  ],
+  "messages": [
+    "In app.js, change the greeting from 'Hello' to 'Hi'."
+  ]
+}

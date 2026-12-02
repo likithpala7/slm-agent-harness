@@ -1,0 +1,45 @@
+{
+  "id": "edit-constant",
+  "mode": "edit",
+  "split": "check",
+  "about": "Change one constant's value in a Python file.",
+  "files": {
+    "config.py": "# Settings\nMAX_RETRIES = 3\nTIMEOUT_SECONDS = 30\n"
+  },
+  "variants": [
+    [
+      "In config.py, change MAX_RETRIES from 3 to 5."
+    ],
+    [
+      "Set MAX_RETRIES to 5 in config.py."
+    ],
+    [
+      "config.py has MAX_RETRIES = 3. Make it 5."
+    ]
+  ],
+  "allow_write": [
+    "config.py"
+  ],
+  "max_steps": 8,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "config.py",
+      "all": [
+        "MAX_RETRIES = 5",
+        "TIMEOUT_SECONDS = 30",
+        "# Settings"
+      ]
+    },
+    {
+      "type": "file_not_contains",
+      "path": "config.py",
+      "any": [
+        "MAX_RETRIES = 3"
+      ]
+    }
+  ],
+  "messages": [
+    "In config.py, change MAX_RETRIES from 3 to 5."
+  ]
+}

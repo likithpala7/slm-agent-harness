@@ -1,8 +1,8 @@
 {
   "id": "join-two-files",
   "mode": "edit",
-  "split": "check",
-  "about": "Read two files, write a third from both. A small version of the gate's read-read-write shape.",
+  "split": "tune",
+  "about": "Read two files, write a third from both. A small version of the gate's read-read-write shape. (Was a check task until 2026-12-03; moved to tune after its failures were examined.)",
   "files": {
     "greeting.txt": "Hello from the first file.\n",
     "farewell.txt": "Goodbye from the second file.\n"
@@ -29,5 +29,16 @@
       "first": "Hello",
       "then": "Goodbye"
     }
+  ],
+  "variants": [
+    [
+      "Read greeting.txt and farewell.txt, then write both lines into combined.txt, greeting first."
+    ],
+    [
+      "Create combined.txt containing the line from greeting.txt followed by the line from farewell.txt."
+    ],
+    [
+      "Put the contents of greeting.txt and then farewell.txt together in a new file, combined.txt."
+    ]
   ]
 }

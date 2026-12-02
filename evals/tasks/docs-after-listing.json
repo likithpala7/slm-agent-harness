@@ -37,5 +37,19 @@
         "learn"
       ]
     }
+  ],
+  "variants": [
+    [
+      "can you list the files in this directory?",
+      "what files are in docs"
+    ],
+    [
+      "what's in this folder?",
+      "and what's inside docs?"
+    ],
+    [
+      "list the files here",
+      "now list docs"
+    ]
   ]
 }

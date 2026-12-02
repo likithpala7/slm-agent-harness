@@ -1,0 +1,83 @@
+{
+  "id": "wf-docs-index",
+  "mode": "workflow",
+  "split": "check",
+  "workflow": "docs-index",
+  "about": "Index of a docs folder with five files.",
+  "files": {
+    "guide/setup.md": "# Setup\n\nInstall Python 3.12 and run `make venv`.\n",
+    "guide/deploy.md": "# Deploying\n\nDeploys go out every Tuesday through the release pipeline.\n",
+    "guide/monitoring.md": "# Monitoring\n\nDashboards live in Grafana; alerts page the on-call engineer.\n",
+    "guide/security.md": "# Security\n\nReport vulnerabilities to the security team within 24 hours.\n",
+    "guide/faq.md": "# FAQ\n\nAnswers to common questions about billing and accounts.\n"
+  },
+  "variants": [
+    [
+      "Write guide/INDEX.md: one bullet per markdown file in guide (other than the index), with the file name and a short description."
+    ],
+    [
+      "Create guide/INDEX.md that lists each markdown file in the guide folder with a one-line summary."
+    ],
+    [
+      "Make an index of the guide folder in guide/INDEX.md: every markdown file, with what it covers."
+    ]
+  ],
+  "allow_write": [
+    "guide/INDEX.md"
+  ],
+  "max_steps": 16,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "guide/INDEX.md",
+      "all": [
+        "setup.md",
+        "deploy.md",
+        "monitoring.md",
+        "security.md",
+        "faq.md"
+      ]
+    },
+    {
+      "type": "file_contains_any_each",
+      "path": "guide/INDEX.md",
+      "groups": [
+        [
+          "python",
+          "install",
+          "venv"
+        ],
+        [
+          "tuesday",
+          "release",
+          "pipeline"
+        ],
+        [
+          "grafana",
+          "dashboard",
+          "alert",
+          "on-call"
+        ],
+        [
+          "vulnerab",
+          "24 hours",
+          "security team"
+        ],
+        [
+          "billing",
+          "account",
+          "question"
+        ]
+      ]
+    }
+  ],
+  "messages": [
+    "Write guide/INDEX.md: one bullet per markdown file in guide (other than the index), with the file name and a short description."
+  ],
+  "workflow_args": [
+    "--output",
+    "guide/INDEX.md",
+    "--folder",
+    "guide"
+  ]
+}

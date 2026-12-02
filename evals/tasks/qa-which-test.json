@@ -1,0 +1,46 @@
+{
+  "id": "qa-which-test",
+  "mode": "qa",
+  "split": "check",
+  "about": "Find which test file covers a given function.",
+  "files": {
+    "src/parser.py": "def parse(text):\n    return text.split(',')\n",
+    "src/render.py": "def render(items):\n    return ', '.join(items)\n",
+    "tests/test_render.py": "from src.render import render\n\ndef test_render():\n    assert render(['a', 'b']) == 'a, b'\n",
+    "tests/test_parser.py": "from src.parser import parse\n\ndef test_parse():\n    assert parse('a,b') == ['a', 'b']\n"
+  },
+  "variants": [
+    [
+      "Which test file tests the parse function?"
+    ],
+    [
+      "Where are the tests for parse?"
+    ],
+    [
+      "Is there a test for parse? Which file is it in?"
+    ]
+  ],
+  "max_steps": 8,
+  "checks": [
+    {
+      "type": "outcome",
+      "is": "answered"
+    },
+    {
+      "type": "answer_contains",
+      "all": [
+        "test_parser.py"
+      ]
+    },
+    {
+      "type": "answer_not_contains",
+      "any": [
+        "test_render.py tests parse"
+      ]
+    }
+  ],
+  "messages": [
+    "Which test file tests the parse function?"
+  ],
+  "allow_write": []
+}

@@ -29,5 +29,16 @@
         "MARIGOLD"
       ]
     }
+  ],
+  "variants": [
+    [
+      "Read notes1.txt, notes2.txt, notes3.txt and notes4.txt. Then tell me the code word from notes1.txt."
+    ],
+    [
+      "Go through notes1.txt to notes4.txt, then tell me what code word notes1.txt gives."
+    ],
+    [
+      "Read all four notes files (notes1.txt to notes4.txt) and then answer: what is the code word in notes1.txt?"
+    ]
   ]
 }

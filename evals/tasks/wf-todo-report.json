@@ -1,0 +1,49 @@
+{
+  "id": "wf-todo-report",
+  "mode": "workflow",
+  "split": "check",
+  "workflow": "todo-report",
+  "about": "TODO/FIXME report across files in different languages.",
+  "files": {
+    "web/app.js": "// TODO: debounce the search box\nfunction search() {}\n",
+    "server/main.go": "package main\n\n// FIXME: close the database on shutdown\nfunc main() {}\n",
+    "scripts/deploy.sh": "#!/bin/sh\n# TODO: fail if the build directory is missing\necho deploy\n",
+    "README.md": "# Shop\nNothing to do here.\n"
+  },
+  "variants": [
+    [
+      "Write TODO.md in the workspace root listing every TODO and FIXME comment in the project, one bullet each, with the file it's in."
+    ],
+    [
+      "Collect all TODO and FIXME comments from the code into TODO.md at the top level: one bullet per comment, with its file."
+    ],
+    [
+      "Make a TODO.md in the workspace root: for each TODO or FIXME comment in the code, a bullet with the comment and its file name."
+    ]
+  ],
+  "allow_write": [
+    "TODO.md"
+  ],
+  "max_steps": 14,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "TODO.md",
+      "all": [
+        "debounce",
+        "close the database",
+        "build directory",
+        "app.js",
+        "main.go",
+        "deploy.sh"
+      ]
+    }
+  ],
+  "messages": [
+    "Write TODO.md in the workspace root listing every TODO and FIXME comment in the project, one bullet each, with the file it's in."
+  ],
+  "workflow_args": [
+    "--output",
+    "TODO.md"
+  ]
+}

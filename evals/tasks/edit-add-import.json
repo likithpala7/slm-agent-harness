@@ -1,0 +1,45 @@
+{
+  "id": "edit-add-import",
+  "mode": "edit",
+  "split": "check",
+  "about": "Add a line at the top of a file, keeping the rest.",
+  "files": {
+    "tool.py": "import os\n\ndef main():\n    print(os.getcwd())\n"
+  },
+  "variants": [
+    [
+      "Add the line 'import json' at the top of tool.py, above 'import os'."
+    ],
+    [
+      "tool.py needs 'import json' as its first line, before 'import os'. Add it."
+    ],
+    [
+      "Put 'import json' at the very start of tool.py, keeping everything else."
+    ]
+  ],
+  "allow_write": [
+    "tool.py"
+  ],
+  "max_steps": 8,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "tool.py",
+      "all": [
+        "import json",
+        "import os",
+        "def main():",
+        "print(os.getcwd())"
+      ]
+    },
+    {
+      "type": "file_order",
+      "path": "tool.py",
+      "first": "import json",
+      "then": "import os"
+    }
+  ],
+  "messages": [
+    "Add the line 'import json' at the top of tool.py, above 'import os'."
+  ]
+}

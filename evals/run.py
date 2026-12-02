@@ -6,7 +6,7 @@
 
 Each task (evals/tasks/*.json) has a "mode" (qa, edit or workflow, decision 0005) and a "split".
 It gets a fresh workspace per seed, built from its "files" (and "commits", a git history, if any). Its
-"messages" are typed into `harness chat` one by one, as a user would. Writes are approved only for
+"messages" (or each of its "variants", alternative phrasings) are typed into `harness chat` one by one, as a user would. Writes are approved only for
 the task's "allow_write" paths; with no terminal, everything else that needs approval is denied.
 The checks grade the last message's run (and the workspace afterwards). A run passes if every
 check passes.
@@ -118,7 +118,7 @@ def grade(task, ws: Path, events):
     }
 
 
-def run_one(task, seed, label, harness_args):
+def run_one(task, variant, seed, label, harness_args, use_workflow=False):
     ws = ROOT / "build/eval-ws" / task["id"]  # fixed path: the path is part of the system prompt
     shutil.rmtree(ws, ignore_errors=True)
     for rel, text in task["files"].items():
@@ -135,14 +135,20 @@ def run_one(task, seed, label, harness_args):
                 (ws / rel).write_text(text)
             subprocess.run(git + ["add", "-A"], check=True)
             subprocess.run(git + ["commit", "-q", "-m", c["message"]], check=True)
-    trace = ROOT / f"traces/eval-{label}-{task['id']}-s{seed}.jsonl"
+    trace = ROOT / f"traces/eval-{label}-{task['id']}-v{variant}-s{seed}.jsonl"
     trace.parent.mkdir(exist_ok=True)
-    cmd = [str(HARNESS), "chat", "--workspace", str(ws), "--trace", str(trace), "--seed", str(seed),
-           "--max-steps", str(task.get("max_steps", 12))]
+    if use_workflow:
+        cmd = [str(HARNESS), "workflow", task["workflow"], "--workspace", str(ws), "--trace", str(trace),
+               "--seed", str(seed)] + task.get("workflow_args", [])
+    else:
+        cmd = [str(HARNESS), "chat", "--workspace", str(ws), "--trace", str(trace), "--seed", str(seed),
+               "--max-steps", str(task.get("max_steps", 12))]
     for path in task.get("allow_write", []):
         cmd += ["--allow-write", path]
-    cmd += task.get("args", []) + harness_args
-    stdin = "".join(m + "\n" for m in task["messages"]) + "/quit\n"
+    if not use_workflow:
+        cmd += task.get("args", [])
+    cmd += harness_args
+    stdin = "".join(m + "\n" for m in variants(task)[variant]) + "/quit\n"
     try:
         subprocess.run(cmd, input=stdin, text=True, capture_output=True, timeout=900, cwd=ROOT)
     except subprocess.TimeoutExpired:
@@ -153,12 +159,19 @@ def run_one(task, seed, label, harness_args):
     return result
 
 
+def variants(task):
+    """The task's phrasings: "variants" (lists of messages), or just its "messages"."""
+    return task.get("variants") or [task["messages"]]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--label", required=True)
-    ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--seeds", type=int, default=1, help="runs per phrasing (seeds often repeat a run exactly; phrasings don't)")
     ap.add_argument("--split", choices=["tune", "check", "all"], default="all")
     ap.add_argument("--mode", choices=["qa", "edit", "workflow", "all"], default="all")
+    ap.add_argument("--workflows", action="store_true",
+                    help="run workflow-mode tasks through `harness workflow <task.workflow>` instead of the open loop")
     ap.add_argument("--profiles", action="store_true",
                     help="give each task its mode's tool profile (qa -> qa, edit and workflow -> edit); measured worse, see experiments/2026-12-03-tool-profiles")
     ap.add_argument("--tasks", help="comma-separated task ids (default: all in the split)")
@@ -181,17 +194,21 @@ def main():
     rows = []
     with out_path.open("w") as out:
         for task in tasks:
+          for v in range(len(variants(task))):
             for seed in range(a.seeds):
                 profile = ["--profile", "qa" if task["mode"] == "qa" else "edit"] if a.profiles else []
-                r = run_one(task, seed, a.label, profile + a.harness_args)
+                via_workflow = a.workflows and task["mode"] == "workflow"
+                if via_workflow and v > 0:
+                    continue  # a workflow takes options, not phrasings: one run per seed
+                r = run_one(task, v, seed, a.label, profile + a.harness_args, use_workflow=via_workflow)
                 r.update({"label": a.label, "task": task["id"], "mode": task["mode"], "split": task["split"], "seed": seed,
-                          "harness_args": a.harness_args})
+                          "variant": v, "harness_args": a.harness_args})
                 rows.append(r)
                 out.write(json.dumps(r, ensure_ascii=False) + "\n")
                 out.flush()
                 mark = "PASS" if r["passed"] else "fail"
                 why = "" if r["passed"] else "  missing: " + ", ".join(r["failed_checks"])
-                print(f"{task['id']:20} s{seed} {mark}  {r.get('outcome', ''):20} {r.get('calls', '')[:50]:50}{why}",
+                print(f"{task['id']:24} v{v} s{seed} {mark}  {r.get('outcome', ''):20} {r.get('calls', '')[:50]:50}{why}",
                       flush=True)
     summarize(rows, a.label)
     print(f"results: {out_path.relative_to(ROOT)}")

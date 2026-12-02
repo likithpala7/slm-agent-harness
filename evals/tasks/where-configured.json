@@ -25,5 +25,16 @@
         "warning"
       ]
     }
+  ],
+  "variants": [
+    [
+      "Where is the log level configured, and what is it set to?"
+    ],
+    [
+      "What log level does the app use, and which file sets it?"
+    ],
+    [
+      "Find the logging level setting: which file is it in and what's its value?"
+    ]
   ]
 }

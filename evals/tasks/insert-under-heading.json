@@ -36,5 +36,16 @@
       "first": "- Fixed crash on empty input",
       "then": "## 1.0.0"
     }
+  ],
+  "variants": [
+    [
+      "In CHANGELOG.md, add the line '- Fixed crash on empty input' under the '## Unreleased' heading."
+    ],
+    [
+      "Add '- Fixed crash on empty input' to the Unreleased section of CHANGELOG.md."
+    ],
+    [
+      "Under '## Unreleased' in CHANGELOG.md, insert this line: - Fixed crash on empty input"
+    ]
   ]
 }

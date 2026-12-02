@@ -1,0 +1,89 @@
+{
+  "id": "wf-changelog",
+  "mode": "workflow",
+  "split": "check",
+  "workflow": "changelog",
+  "about": "Release notes from a different git history.",
+  "files": {
+    "README.md": "# Notes app\n"
+  },
+  "commits": [
+    {
+      "message": "Add tags to notes",
+      "files": {
+        "src/tags.js": "export const tags = [];\n"
+      }
+    },
+    {
+      "message": "Fix notes disappearing after sync",
+      "files": {
+        "src/sync.js": "export function sync() {}\n"
+      }
+    },
+    {
+      "message": "Add dark mode",
+      "files": {
+        "src/theme.js": "export const dark = true;\n"
+      }
+    },
+    {
+      "message": "Change default sort to newest first",
+      "files": {
+        "src/sort.js": "export const order = 'desc';\n"
+      }
+    }
+  ],
+  "variants": [
+    [
+      "Write CHANGELOG.md for the next release from the git history: group the changes under Added, Fixed and Changed."
+    ],
+    [
+      "Create CHANGELOG.md from the commits, sorted into Added, Fixed and Changed."
+    ],
+    [
+      "Turn the git history into release notes in CHANGELOG.md with sections Added, Fixed and Changed."
+    ]
+  ],
+  "allow_write": [
+    "CHANGELOG.md"
+  ],
+  "max_steps": 10,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "CHANGELOG.md",
+      "all": [
+        "Added",
+        "Fixed",
+        "Changed"
+      ]
+    },
+    {
+      "type": "file_contains_any_each",
+      "path": "CHANGELOG.md",
+      "groups": [
+        [
+          "tag"
+        ],
+        [
+          "dark"
+        ],
+        [
+          "disappear",
+          "sync"
+        ],
+        [
+          "sort",
+          "newest"
+        ]
+      ]
+    }
+  ],
+  "messages": [
+    "Write CHANGELOG.md for the next release from the git history: group the changes under Added, Fixed and Changed."
+  ],
+  "workflow_args": [
+    "--output",
+    "CHANGELOG.md"
+  ]
+}

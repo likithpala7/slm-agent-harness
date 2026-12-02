@@ -30,5 +30,16 @@
         "addNumbers"
       ]
     }
+  ],
+  "variants": [
+    [
+      "In src/math.swift, rename the function addNumbers to sum, including where it's called."
+    ],
+    [
+      "Rename addNumbers to sum in src/math.swift, both the definition and the call."
+    ],
+    [
+      "Change the name of the function addNumbers in src/math.swift to sum, and update the place it's used."
+    ]
   ]
 }

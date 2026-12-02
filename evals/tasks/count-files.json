@@ -1,8 +1,8 @@
 {
   "id": "count-files",
   "mode": "qa",
-  "split": "check",
-  "about": "Count files of one kind in a folder.",
+  "split": "tune",
+  "about": "Count files of one kind in a folder. (Was a check task until 2026-12-03; moved to tune after its failures were examined.)",
   "files": {
     "src/a.swift": "// a\n",
     "src/b.swift": "// b\n",
@@ -38,5 +38,16 @@
         "six"
       ]
     }
+  ],
+  "variants": [
+    [
+      "How many .swift files are in the src folder?"
+    ],
+    [
+      "Count the Swift files in src."
+    ],
+    [
+      "How many files ending in .swift does src contain?"
+    ]
   ]
 }

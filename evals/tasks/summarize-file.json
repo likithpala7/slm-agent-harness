@@ -40,5 +40,16 @@
       "type": "max_calls",
       "n": 3
     }
+  ],
+  "variants": [
+    [
+      "Read design.md and summarize it in 3 bullets."
+    ],
+    [
+      "Give me a three-bullet summary of design.md."
+    ],
+    [
+      "What does design.md say? Sum it up in three bullet points."
+    ]
   ]
 }

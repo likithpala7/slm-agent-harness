@@ -1,8 +1,8 @@
 {
   "id": "read-config-value",
   "mode": "qa",
-  "split": "check",
-  "about": "Answer a question from one named file.",
+  "split": "tune",
+  "about": "Answer a question from one named file. (Was a check task until 2026-12-03; moved to tune after its failures were examined.)",
   "files": {
     "config/server.json": "{\n  \"host\": \"0.0.0.0\",\n  \"port\": 8443,\n  \"workers\": 4\n}\n",
     "config/client.json": "{\n  \"timeout\": 30\n}\n",
@@ -28,5 +28,16 @@
       "type": "max_calls",
       "n": 3
     }
+  ],
+  "variants": [
+    [
+      "What port does the server use? It's set in config/server.json."
+    ],
+    [
+      "Check config/server.json: which port is the server on?"
+    ],
+    [
+      "Which port is configured for the server in config/server.json?"
+    ]
   ]
 }

@@ -1,8 +1,8 @@
 {
   "id": "mentions-across-files",
   "mode": "qa",
-  "split": "check",
-  "about": "Multi-file Q&A: find every file that mentions a topic and say what each says.",
+  "split": "tune",
+  "about": "Multi-file Q&A: find every file that mentions a topic and say what each says. (Was a check task until 2026-12-03; moved to tune after its failures were examined.)",
   "files": {
     "docs/client.md": "# Client\n\nRequests that fail are retried up to 3 times before giving up.\n",
     "docs/worker.md": "# Worker\n\nJobs use exponential backoff on retry, starting at 2 seconds.\n",
@@ -48,5 +48,16 @@
         "storage.md mentions retr"
       ]
     }
+  ],
+  "variants": [
+    [
+      "Which files in docs mention retries, and what does each one say about them?"
+    ],
+    [
+      "Find the docs that talk about retrying, and tell me what each says."
+    ],
+    [
+      "Do any files in docs discuss retries? For each one, what does it say?"
+    ]
   ]
 }

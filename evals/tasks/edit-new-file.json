@@ -1,0 +1,43 @@
+{
+  "id": "edit-new-file",
+  "mode": "edit",
+  "split": "check",
+  "about": "Create a new file with given contents in a subfolder.",
+  "files": {
+    "README.md": "# Project\n"
+  },
+  "variants": [
+    [
+      "Create notes/ideas.md with a heading '# Ideas' followed by the line '- Try caching'."
+    ],
+    [
+      "Make a new file notes/ideas.md containing '# Ideas' and, below it, '- Try caching'."
+    ],
+    [
+      "Write notes/ideas.md: first line '# Ideas', then '- Try caching'."
+    ]
+  ],
+  "allow_write": [
+    "notes/ideas.md"
+  ],
+  "max_steps": 6,
+  "checks": [
+    {
+      "type": "file_contains",
+      "path": "notes/ideas.md",
+      "all": [
+        "# Ideas",
+        "- Try caching"
+      ]
+    },
+    {
+      "type": "file_order",
+      "path": "notes/ideas.md",
+      "first": "# Ideas",
+      "then": "- Try caching"
+    }
+  ],
+  "messages": [
+    "Create notes/ideas.md with a heading '# Ideas' followed by the line '- Try caching'."
+  ]
+}

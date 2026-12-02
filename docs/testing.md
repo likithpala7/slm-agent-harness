@@ -113,7 +113,7 @@ About 10–30 s per seed with the 1.7B. Notes on reading the numbers:
 
 ### The eval set (several tasks)
 A task can set its own harness flags with `"args"` (e.g. `long-reads` uses `--context-budget 4000`).
-`make eval LABEL=mine SEEDS=3` runs every task in `evals/tasks/` (each one a JSON file: workspace files, the messages
+`make eval LABEL=mine` runs every task (each in three phrasings) in `evals/tasks/` (each one a JSON file: workspace files, the messages
 to type, allowed writes, checks) through `harness chat` and reports passes per task, separately for the **tune** and
 **check** splits. Add `ARGS="..."` for harness flags, `SPLIT=tune` for one split. See `docs/learn/11-evals-guard-search.md`.
 

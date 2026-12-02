@@ -1,19 +1,25 @@
 # Evals
 
 ```
-make eval LABEL=mine SEEDS=3                      # every task
+make eval LABEL=mine                              # every task, every phrasing, once
 make eval LABEL=mine MODE=edit SPLIT=check        # one mode, one split
 make eval LABEL=mine ARGS="--tools read_file,list_dir,search_files"
 make gate LABEL=x SEEDS=10                        # the M1 gate task alone (evals/gate/)
 ```
+Each task has three **phrasings** (`variants`), and each runs once by default (`EVAL_SEEDS=1`). Different seeds mostly
+repeat the same run exactly (the model is very confident at tool-call steps), so phrasings give far more independent
+samples per run than seeds do.
+
 Results go to `evals/results/<label>.jsonl` (not committed; copy them into `experiments/` to keep them), traces to
-`traces/eval-<label>-<task>-s<seed>.jsonl` (read with `make trace TRACE=...`). The summary reports passes per task,
+`traces/eval-<label>-<task>-v<phrasing>-s<seed>.jsonl` (read with `make trace TRACE=...`). The summary reports passes per task,
 then totals per **mode** and **split**.
 
 ## Modes and splits
 - **mode** (decision 0005): `qa` (read-only questions), `edit` (precise changes), `workflow` (multi-step jobs; run
   through the open loop until `harness workflow` exists, then through it).
-- **split**: `tune` tasks may shape harness changes; `check` tasks only confirm a change generalizes. Don't tune on check.
+- **split**: `tune` tasks may shape harness changes; `check` tasks only confirm a change generalizes. Don't tune on
+  check, and don't read check traces to design fixes: once a check task has been examined, it moves to tune (eight did
+  on 2026-12-03, and a fresh check set was written).
 
 ## A task (`evals/tasks/<id>.json`)
 | field | meaning |
@@ -21,7 +27,8 @@ then totals per **mode** and **split**.
 | `id`, `mode`, `split`, `about` | name, mode, split, and what it tests (and why) |
 | `files` | the workspace: path → contents |
 | `commits` | optional git history, oldest first: `{"message": ..., "files": {...}}` (after an initial commit of `files`) |
-| `messages` | what the user types into `harness chat`, one per line |
+| `messages` | what the user types into `harness chat`, one per line (the first phrasing) |
+| `variants` | phrasings of the same request: a list of message lists, each run separately |
 | `allow_write` | paths whose writes/edits are approved; everything else needing approval is denied (no terminal) |
 | `max_steps` | model turns per message |
 | `args` | extra `harness chat` flags for this task (e.g. `["--context-budget", "4000"]`) |

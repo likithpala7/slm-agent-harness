@@ -83,5 +83,6 @@ trace:
 #   make eval LABEL=baseline SEEDS=3                 make eval LABEL=x SPLIT=tune ARGS="--temp 0"
 SPLIT ?= all
 MODE ?= all
+EVAL_SEEDS ?= 1
 eval: build
-	$(PY) evals/run.py --label $(LABEL) --seeds $(SEEDS) --split $(SPLIT) --mode $(MODE) -- $(ARGS)
+	$(PY) evals/run.py --label $(LABEL) --seeds $(EVAL_SEEDS) --split $(SPLIT) --mode $(MODE) -- $(ARGS)

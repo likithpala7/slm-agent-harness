@@ -85,10 +85,16 @@ public struct Generator: @unchecked Sendable {
     /// for the next turn; by default a fresh one is used. `context`: tokens
     /// already in `cache` before `prompt`, needed only for the presence
     /// penalty's window (which spans the whole context, not just `prompt`).
+    ///
+    /// `stop` is checked between prefill chunks, so a long prompt can be
+    /// stopped before the first token (`onText` only runs once tokens come).
+    /// A stop during prefill returns `.cancelled` with no tokens; `cache` then
+    /// holds the chunks done so far (its `offset` says how many).
     @discardableResult
     public func generate(
         prompt: [Int], parameters p: GenerateParameters = .init(),
         cache: [KVCache]? = nil, context: [Int] = [],
+        stop: StopFlag? = nil,
         onText: (String) -> Bool = { _ in true }
     ) -> GenerationResult {
         precondition(!prompt.isEmpty, "empty prompt")
@@ -104,6 +110,11 @@ public struct Generator: @unchecked Sendable {
         // Prefill all but the last prompt token, a chunk at a time.
         var rest = prompt[...]
         while rest.count > 1 {
+            if stop?.isSet == true {
+                result.stopReason = .cancelled
+                result.peakMemoryBytes = Memory.peakMemory
+                return result
+            }
             let n = min(p.prefillStepSize, rest.count - 1)
             _ = model(Self.batch(rest.prefix(n)), cache: cache)
             eval(cache.flatMap(\.state))  // run it now; logits are unused
@@ -194,4 +205,14 @@ public struct Generator: @unchecked Sendable {
 extension KVCache {
     /// The arrays to evaluate after a prefill chunk.
     var state: [MLXArray] { stored }
+}
+
+/// Set from any thread to stop a generation (checked between prefill chunks;
+/// during decoding, `onText` returning false does the same).
+public final class StopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    public init() {}
+    public func set() { lock.withLock { value = true } }
+    public var isSet: Bool { lock.withLock { value } }
 }

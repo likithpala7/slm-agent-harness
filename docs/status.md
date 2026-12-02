@@ -1,4 +1,4 @@
-# Where the harness stands (after M1, commit edf9128)
+# Where the harness stands (after M1 and cancellation)
 
 A review point. It covers what exists, how well it works, what changed from the plan, what we learned, and the choices
 for what comes next.
@@ -29,12 +29,12 @@ About 6,200 lines of source and 3,400 lines of tests, in three packages and one 
 | Part | What it does | Walkthroughs |
 |---|---|---|
 | **InferenceKit** (MLX) | Loading, the Qwen3 forward pass written by hand, our own KV cache (trim, shrink), sampler (temperature, top-p, top-k, presence penalty, banned tokens), generate loop | 00–04 |
-| **AgentKit** (no MLX) | JSON, transcript and Qwen3 renderer, tool-call parser and repair ladder, six tools with a workspace fence and approvals, agent loop and its guards, context budget, decide-then-force, workflows | 05–16 |
+| **AgentKit** (no MLX) | JSON, transcript and Qwen3 renderer, tool-call parser and repair ladder, six tools with a workspace fence and approvals, agent loop and its guards, context budget, decide-then-force, workflows, cancellation | 05–17 |
 | **LocalBackend** | Connects the two: keeps exact reply token IDs, reuses the KV cache across turns, scores moves | 09, 16 |
 | **Apps/harness** | `chat`, `run`, `workflow`, `generate`, `spike` | — |
 | **evals/** | 28 tasks × 3 phrasings, temporary workspaces, programmatic checks, JSONL results, `trace.py` | 11, `testing.md` |
 
-Tests: `make test-agent` (129 tests, no GPU), `make test-inference` (golden tests against the Python oracle), and
+Tests: `make test-agent` (135 tests, no GPU), `make test-inference` (golden tests against the Python oracle), and
 `make test-backend`.
 
 ## What moved the numbers, and what didn't
@@ -74,7 +74,9 @@ planning a sequence of steps.
 - **Not done yet from M1.5:** `harness bench`. The speed figures above are one-off measurements without thermal
   control. The eval became 28 tasks × 3 phrasings rather than 20 tasks × 3 seeds, because seeds alone gave
   near-identical runs at top-p 0.8.
-- **Not started:** the rest of M2 (Ctrl-C cancellation, Foundation Models, cloud backend, router), M3 (sandbox,
+- **Done from M2:** Ctrl-C cancellation at every point of a run (`docs/learn/17`). It also found and fixed a bug
+  where every shell command started with SIGTERM blocked.
+- **Not started:** the rest of M2 (Foundation Models, cloud backend, router), M3 (sandbox,
   MCP), M4, M5, and the performance track. No 4B reference run.
 
 ## Suggested study order
@@ -88,5 +90,6 @@ planning a sequence of steps.
 2. **More workflows:** for example a deterministic `replace` or `insert-under-heading`, so that common edits stop
    depending on the open loop.
 3. **Search that matches word stems,** for the "retries" vs "retry" miss.
-4. **The rest of M1.5/M2:** `harness bench`, then Ctrl-C cancellation.
-5. **Performance track:** prefix caching to disk, `compile`, an 8-bit KV cache.
+4. **The sandbox for `run_shell`** (M3): Seatbelt, no network, writes only inside the workspace.
+5. **`harness bench`** (M1.5).
+6. **Performance track:** prefix caching to disk, `compile`, an 8-bit KV cache.

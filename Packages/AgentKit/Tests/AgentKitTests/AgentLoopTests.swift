@@ -385,6 +385,44 @@ struct AgentLoopTests {
         #expect(ContinuousClock.now - start < .seconds(5))
     }
 
+    @Test func stopDuringTheReplyDropsTheMessageFromTheConversation() async throws {
+        let t = try TempWorkspace()
+        let backend = ScriptedBackend("never")
+        backend.delay = .seconds(30)
+        let loop = AgentLoop(backend: backend, tools: .builtin(workspace: t.workspace, approver: DenyAll()))
+        var conversation = loop.newTranscript()
+        conversation.append(.user("earlier"))
+        conversation.append(.assistant(AssistantTurn(content: "Earlier answer.")))
+        let before = conversation
+        let task = Task { await loop.send("x", in: before) { _ in } }
+        try await Task.sleep(for: .milliseconds(100))
+        task.cancel()
+        let r = await task.value
+        #expect(r.outcome == .cancelled)
+        #expect(r.transcript == before)  // as if "x" was never sent
+    }
+
+    @Test func stopAtTheApprovalPromptDeniesAndSkipsTheRest() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "A")
+        // Two calls in one turn: the write is being approved when Ctrl-C comes.
+        let backend = ScriptedBackend(
+            call("write_file", "{\"path\": \"b.txt\", \"content\": \"B\"}") + "\n"
+                + call("read_file", "{\"path\": \"a.txt\"}"),
+            "never")
+        let loop = AgentLoop(backend: backend, tools: .builtin(workspace: t.workspace, approver: CancelsWhileAsking()))
+        let log = EventLog()
+        let r = await Task { await loop.run("x") { log.add($0) } }.value
+        #expect(r.outcome == .cancelled)
+        #expect(t.read("b.txt") == nil)  // CancelsWhileAsking said yes, but the run was stopped
+        #expect(log.all.contains { if case .approvalDecided(_, false, "stopped") = $0 { true } else { false } })
+        // The turn and a result for each call stay. Neither ran, and neither says
+        // "denied": the user stopped the run, they didn't reject the write.
+        guard case .toolResults(let results) = r.transcript.messages.last else { Issue.record("no results"); return }
+        #expect(results == [AgentLoop.notRunText, AgentLoop.notRunText])
+        #expect(backend.seen.count == 1)  // no model turn after the stop
+    }
+
     @Test func traceIsOneJSONObjectPerLine() async throws {
         let t = try TempWorkspace()
         try t.write("a.txt", "A")
@@ -402,5 +440,14 @@ struct AgentLoopTests {
         }
         #expect(kinds == ["runStarted", "stepStarted", "modelFinished", "callParsed", "toolFinished",
                           "stepStarted", "modelFinished", "runFinished"])
+    }
+}
+
+/// Simulates Ctrl-C at the approval prompt: the run is cancelled while the
+/// approver waits, and the (late) answer is yes.
+struct CancelsWhileAsking: Approver {
+    func approve(_ request: ApprovalRequest) async -> Bool {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return true
     }
 }

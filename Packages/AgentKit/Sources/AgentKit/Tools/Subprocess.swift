@@ -55,13 +55,22 @@ enum Subprocess {
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF))
+        posix_spawnattr_setflags(
+            &attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
         posix_spawnattr_setpgroup(&attributes, 0)  // new group, id = child's pid
         // Default handling for the signals we send, whatever the harness has set.
         var defaults = sigset_t()
         sigemptyset(&defaults)
         for s in [SIGTERM, SIGINT, SIGPIPE, SIGHUP] { sigaddset(&defaults, s) }
         posix_spawnattr_setsigdefault(&attributes, &defaults)
+        // Nothing blocked. A child inherits the spawning thread's signal mask,
+        // and libdispatch's worker threads (where Swift concurrency runs) block
+        // most signals: without this, the command started with SIGTERM blocked,
+        // ignored the polite stop, and only the SIGKILL after the grace period
+        // ended it.
+        var unblocked = sigset_t()
+        sigemptyset(&unblocked)
+        posix_spawnattr_setsigmask(&attributes, &unblocked)
 
         let cArgs = argv.map { strdup($0) } + [nil]
         let cEnv = environment.map { strdup("\($0)=\($1)") } + [nil]

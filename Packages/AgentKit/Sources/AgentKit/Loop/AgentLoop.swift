@@ -68,8 +68,15 @@ public struct AgentLoop: Sendable {
     public struct Result: Sendable {
         public var outcome: Outcome
         public var stats: RunStats
+        /// The conversation to continue from. After a cancellation it ends at the
+        /// last complete step: a reply cut off mid-way is dropped (nothing in it
+        /// ran), and if no tool ran at all, so is the message (as if never sent).
         public var transcript: Transcript
     }
+
+    /// The result for calls a cancelled turn didn't get to, so every call in
+    /// the model's turn still has a result and the conversation stays well formed.
+    static let notRunText = "Not run: the user stopped the run before this call ran."
 
     static let answerOnlyText =
         "Stop calling tools now: the last calls could not help. "
@@ -102,10 +109,13 @@ public struct AgentLoop: Sendable {
         transcript.append(.user(message))
         onEvent(.runStarted(task: message, backend: backend.name, workspace: tools.workspace.root, tools: tools.schemas.map(\.name)))
 
+        // The conversation as of the last complete step: the starting point
+        // until a tool has run, then everything up to the latest results.
+        var settled = conversation
         func finish(_ outcome: Outcome) -> Result {
             stats.seconds = (ContinuousClock.now - start).seconds
             onEvent(.runFinished(outcome: outcome, stats: stats))
-            return Result(outcome: outcome, stats: stats, transcript: transcript)
+            return Result(outcome: outcome, stats: stats, transcript: outcome == .cancelled ? settled : transcript)
         }
 
         var stuckStreak = 0
@@ -153,8 +163,9 @@ public struct AgentLoop: Sendable {
                 do {
                     scores = try await scorer.scoreMoves(decisionTranscript, tools: tools.schemas.map(\.name), separateCache: fresh)
                 } catch {
-                    return finish(.backendError(String(describing: error)))
+                    return finish(Task.isCancelled ? .cancelled : .backendError(String(describing: error)))
                 }
+                if Task.isCancelled { return finish(.cancelled) }
                 let ranked = scores.map { MoveScore(move: $0.key, probability: $0.value) }
                     .sorted { $0.probability != $1.probability ? $0.probability > $1.probability : $0.move < $1.move }
                 let choice = ranked.first?.move ?? "answer"
@@ -176,7 +187,7 @@ public struct AgentLoop: Sendable {
                     }
                 }
             } catch {
-                return finish(.backendError(String(describing: error)))
+                return finish(Task.isCancelled ? .cancelled : .backendError(String(describing: error)))
             }
             guard let completion, completion.finish != .cancelled, !Task.isCancelled else { return finish(.cancelled) }
             onEvent(.modelFinished(step: step, completion: completion))
@@ -219,6 +230,12 @@ public struct AgentLoop: Sendable {
                 tools: tools.tools, workspace: tools.workspace,
                 approver: ReportingApprover(inner: tools.approver, step: step, onEvent: onEvent))
             for (i, call) in parsed.calls.enumerated() {
+                if Task.isCancelled {
+                    let notRun = ToolResult(status: .error, content: Self.notRunText)
+                    onEvent(.toolFinished(step: step, tool: call.call?.name ?? "(invalid call)", result: notRun))
+                    results.append(notRun.content)
+                    continue
+                }
                 if i >= config.maxCallsPerTurn {
                     let skipped = ToolResult(
                         status: .error,
@@ -253,7 +270,13 @@ public struct AgentLoop: Sendable {
                 } else {
                     stats.repaired += 1
                 }
-                let result = await stepTools.execute(call)
+                var result = await stepTools.execute(call)
+                if Task.isCancelled && result.status == .denied {
+                    // Denied because the run was stopped at the prompt, not by a
+                    // decision about this call: say so, or the model learns the
+                    // user rejected it.
+                    result = ToolResult(status: .denied, content: Self.notRunText)
+                }
                 if result.status == .denied { stats.denied += 1 }
                 if let c = call.call, tools.isReadOnly(c.name), result.status == .ok { readThisTurn = true }
                 if let c = call.call {
@@ -267,9 +290,9 @@ public struct AgentLoop: Sendable {
                 }
                 onEvent(.toolFinished(step: step, tool: call.call?.name ?? "(invalid call)", result: result))
                 results.append(result.content)
-                if Task.isCancelled { break }
             }
             transcript.append(.toolResults(results))
+            settled = transcript
             if Task.isCancelled { return finish(.cancelled) }
 
             // 5. Stuck: every call was invalid or blocked as a repeat. The errors
@@ -335,8 +358,11 @@ struct ReportingApprover: Approver {
 
     func approve(_ request: ApprovalRequest) async -> Bool {
         onEvent(.approvalRequested(step: step, request: request))
-        let yes = await inner.approve(request)
-        onEvent(.approvalDecided(step: step, approved: yes, by: String(describing: type(of: inner))))
+        // Once the run is stopped, nothing more is approved, even a "y" typed
+        // at the same moment as Ctrl-C.
+        let yes = await inner.approve(request) && !Task.isCancelled
+        let by = Task.isCancelled ? "stopped" : String(describing: type(of: inner))
+        onEvent(.approvalDecided(step: step, approved: yes, by: by))
         return yes
     }
 }

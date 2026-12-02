@@ -11,6 +11,7 @@ struct Workflow: AsyncParsableCommand {
             changelog     git commits since the last tag, sorted into Added / Fixed / Changed, into --output
 
             The write asks you first (y/N), like any write; --allow-write approves it in advance.
+            Ctrl-C stops the workflow before it writes anything (twice to quit at once).
             """)
 
     @Argument(help: "todo-report, docs-index or changelog.")
@@ -38,15 +39,25 @@ struct Workflow: AsyncParsableCommand {
         let defaultOutput = ["todo-report": "TODO.md", "docs-index": (folder == "." ? "" : folder + "/") + "INDEX.md",
                              "changelog": "CHANGELOG.md"][name]!
         out.line("workflow \(name) · \(built.loop.backend.name) · trace \(writer.url.path)")
-        let outcome = await runner.run(name, .init(output: output ?? defaultOutput, folder: folder)) { event in
-            writer.write(event)
-            if case .loopMessage(_, "workflow", let text) = event { out.line("· \(text)") } else { out.show(event) }
+        let args = WorkflowRunner.Arguments(output: output ?? defaultOutput, folder: folder)
+        let name = self.name
+        let task = Task {
+            await runner.run(name, args) { event in
+                writer.write(event)
+                if case .loopMessage(_, "workflow", let text) = event { out.line("· \(text)") } else { out.show(event) }
+            }
         }
+        let interrupts = cancelOnInterrupt(task, printer: out)
+        let outcome = await task.value
+        interrupts.cancel()
         switch outcome {
         case .answered(let text): FileHandle.standardOutput.write(Data((text + "\n").utf8))
         case .backendError(let message):
             out.line("workflow failed: \(message)")
             throw ExitCode.failure
+        case .cancelled:
+            out.line("workflow stopped; nothing was written")
+            throw ExitCode(130)
         default: throw ExitCode.failure
         }
     }

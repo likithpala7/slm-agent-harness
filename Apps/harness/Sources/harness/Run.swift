@@ -25,60 +25,103 @@ struct Run: AsyncParsableCommand {
         out.line("trace       \(built.trace.url.path)")
         out.line("sampling    \(agent.samplingSummary)")
 
-        // Ctrl-C cancels the run: generation stops, a running command's whole
-        // process group is stopped. A second Ctrl-C quits immediately.
         let loop = built.loop
         let writer = built.trace
         let runTask = Task { await loop.run(task) { event in writer.write(event); out.show(event) } }
-        signal(SIGINT, SIG_IGN)
-        let interrupts = DispatchSource.makeSignalSource(signal: SIGINT)
-        var pressed = 0
-        interrupts.setEventHandler {
-            pressed += 1
-            if pressed == 1 {
-                out.line("\nstopping... (Ctrl-C again to quit now)")
-                runTask.cancel()
-            } else {
-                Darwin.exit(130)
-            }
-        }
-        interrupts.resume()
-
+        let interrupts = cancelOnInterrupt(runTask, printer: out)
         let result = await runTask.value
         interrupts.cancel()
-        if case .answered(let text) = result.outcome {
-            FileHandle.standardOutput.write(Data((text + "\n").utf8))
-        } else {
-            throw ExitCode.failure
+        switch result.outcome {
+        case .answered(let text): FileHandle.standardOutput.write(Data((text + "\n").utf8))
+        case .cancelled: throw ExitCode(130)  // the shell convention for "stopped by Ctrl-C"
+        default: throw ExitCode.failure
         }
     }
 }
 
 /// Asks on the terminal (/dev/tty, so it works even when stdin is piped).
-/// No terminal: denied, and said so.
+/// No terminal: denied, and said so. Ctrl-C while it waits: denied, and the
+/// run stops (the read gives up within 100 ms, so nothing is left reading the
+/// terminal and swallowing the next line you type).
 struct TerminalApprover: Approver {
     let printer: Printer
 
     func approve(_ request: ApprovalRequest) async -> Bool {
         printer.approvalPrompt(request)
-        let answer: String? = await withCheckedContinuation { done in
-            // A blocking read; keep it off Swift's cooperative threads.
-            Thread.detachNewThread {
-                guard let tty = fopen("/dev/tty", "r") else { done.resume(returning: nil); return }
-                defer { fclose(tty) }
-                var line: UnsafeMutablePointer<CChar>?
-                var capacity = 0
-                let n = getline(&line, &capacity, tty)
-                defer { free(line) }
-                done.resume(returning: n > 0 ? String(cString: line!) : "")
+        let stopped = StopSignal()
+        let answer: TTYAnswer = await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                // A blocking wait; keep it off Swift's cooperative threads.
+                Thread.detachNewThread { done.resume(returning: Self.readTTYLine(stopped: stopped)) }
             }
+        } onCancel: {
+            stopped.set()
         }
-        guard let answer else {
+        switch answer {
+        case .noTerminal:
             printer.line("  no terminal to ask: denied")
             return false
+        case .stopped:
+            return false  // the loop reports it as "denied (stopped)"
+        case .line(let text):
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("y")
         }
-        return answer.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("y")
     }
+
+    enum TTYAnswer { case line(String), noTerminal, stopped }
+
+    /// One line from /dev/tty. Waits with select() in 100 ms slices so a stop is
+    /// noticed. (Not poll(): on macOS it doesn't support terminals, reports them
+    /// ready, and the read then blocks. The terminal delivers input a line at a
+    /// time, after Enter.)
+    static func readTTYLine(stopped: StopSignal) -> TTYAnswer {
+        let fd = open("/dev/tty", O_RDONLY)
+        guard fd >= 0 else { return .noTerminal }
+        defer { close(fd) }
+        var bytes: [UInt8] = []
+        while true {
+            if stopped.isSet { return .stopped }
+            var set = fd_set()
+            __darwin_fd_set(fd, &set)
+            var wait = timeval(tv_sec: 0, tv_usec: 100_000)
+            let ready = select(fd + 1, &set, nil, nil, &wait)
+            if ready < 0 && errno != EINTR { return .line("") }
+            guard ready > 0 else { continue }
+            var byte: UInt8 = 0
+            let n = read(fd, &byte, 1)
+            if n <= 0 { return .line(String(decoding: bytes, as: UTF8.self)) }  // end of input
+            if byte == UInt8(ascii: "\n") { return .line(String(decoding: bytes, as: UTF8.self)) }
+            bytes.append(byte)
+        }
+    }
+}
+
+/// Set from a cancellation handler, read by the thread waiting on the terminal.
+final class StopSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.withLock { value = true } }
+    var isSet: Bool { lock.withLock { value } }
+}
+
+/// Ctrl-C for a one-shot command (`run`, `workflow`): the first press cancels
+/// `task` (generation stops, a running command's process group is stopped, an
+/// open approval prompt is denied); a second press quits at once.
+func cancelOnInterrupt<T: Sendable>(_ task: Task<T, Never>, printer: Printer) -> DispatchSourceSignal {
+    signal(SIGINT, SIG_IGN)
+    let interrupts = DispatchSource.makeSignalSource(signal: SIGINT)
+    var pressed = 0
+    interrupts.setEventHandler {
+        pressed += 1
+        if pressed == 1 {
+            printer.line("\nstopping... (Ctrl-C again to quit now)")
+            task.cancel()
+        } else {
+            Darwin.exit(130)
+        }
+    }
+    interrupts.resume()
+    return interrupts
 }
 
 /// Human-readable progress on stderr.

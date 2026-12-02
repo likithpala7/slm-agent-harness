@@ -191,21 +191,26 @@ public final class LocalModelBackend: MoveScoringBackend, @unchecked Sendable {
         if options.forbidToolCalls { p.bannedTokens = [specialIds["<tool_call>"]!] }
         p.seed = options.seed
         let result = generator.generate(
-            prompt: Array(prompt[reuse...]), parameters: p, cache: cache, context: Array(prompt[..<reuse])
+            prompt: Array(prompt[reuse...]), parameters: p, cache: cache, context: Array(prompt[..<reuse]),
+            stop: stop
         ) { piece in
             onText(piece)
             return !stop.isSet
         }
 
         // Every sampled token except the last went back through the model, so
-        // the cache now covers the prompt plus all but the last reply token.
-        cachedTokens = prompt + result.tokens.dropLast()
-        precondition(cachedTokens.count == cache.offset, "cache and token list out of step")
+        // the cache covers the prompt plus all but the last reply token. If the
+        // stop came during prefill, it covers only part of the prompt. Either
+        // way, it holds the first `offset` tokens of prompt + reply.
+        let fed = prompt + result.tokens
+        precondition(cache.offset <= fed.count && cache.offset >= reuse, "cache and token list out of step")
+        cachedTokens = Array(fed.prefix(cache.offset))
 
         var reply = prefixIds + result.tokens
         if result.stopReason == .stopToken { reply.removeLast() }
         let raw = generator.tokenizer.decode(reply)
-        generated[raw] = reply
+        // A stopped reply never enters a transcript, so its IDs aren't needed.
+        if result.stopReason != .cancelled { generated[raw] = reply }
 
         let finish: Completion.Finish =
             switch result.stopReason {
@@ -255,14 +260,6 @@ public final class LocalModelBackend: MoveScoringBackend, @unchecked Sendable {
         }
         return ids
     }
-}
-
-/// Set from any thread when the consumer stops listening.
-final class StopFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    func set() { lock.withLock { value = true } }
-    var isSet: Bool { lock.withLock { value } }
 }
 
 extension Duration {

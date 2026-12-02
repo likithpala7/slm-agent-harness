@@ -45,7 +45,8 @@ public struct WorkflowRunner: Sendable {
             default: throw ToolError("no workflow named \"\(name)\" (available: \(Self.names.joined(separator: ", ")))")
             }
         } catch {
-            outcome = .backendError(error.message)
+            // A stop (Ctrl-C) surfaces as an error from whichever step noticed it.
+            outcome = Task.isCancelled ? .cancelled : .backendError(error.message)
         }
         var stats = context.stats
         stats.seconds = (ContinuousClock.now - start).seconds
@@ -184,8 +185,13 @@ public struct WorkflowRunner: Sendable {
             onEvent(.loopMessage(step: n, kind: "workflow", text: text))
         }
 
+        func checkCancelled() throws(ToolError) {
+            if Task.isCancelled { throw ToolError("stopped") }
+        }
+
         /// One narrow question in a fresh prompt: no tools, no history.
         func ask(system: String, user: String, maxTokens: Int) async throws(ToolError) -> String {
+            try checkCancelled()
             var t = Transcript(system: system, tools: [], thinking: false)
             t.append(.user(user))
             var o = runner.options
@@ -206,11 +212,13 @@ public struct WorkflowRunner: Sendable {
             } catch {
                 throw ToolError("the model call failed: \(error)")
             }
+            try checkCancelled()  // a reply cut off by the stop is not an answer
             return raw
         }
 
         /// Writes through the normal tool path: diff, approval, checks.
         func write(_ path: String, _ content: String) async throws(ToolError) {
+            try checkCancelled()
             let call = CallAttempt(
                 text: "", repairs: [],
                 result: .success(ToolCall(name: "write_file", arguments: ["path": .string(path), "content": .string(content)])))

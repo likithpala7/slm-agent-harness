@@ -94,6 +94,12 @@ struct Chat: AsyncParsableCommand {
             let result = await reply.value
             state.current = nil
             transcript = result.transcript
+            if result.outcome == .cancelled {
+                // The loop keeps only complete steps (see AgentLoop.Result.transcript).
+                out.line(transcript.messages.count == conversation.messages.count
+                    ? "  (stopped before any tool ran: this message was dropped from the conversation)"
+                    : "  (stopped: the tool results so far stay in the conversation; the cut-off reply was dropped)")
+            }
 
             if state.lastPromptTokens > 6000 {
                 out.line("  note: the conversation is \(state.lastPromptTokens) tokens. Long contexts are slower and use "

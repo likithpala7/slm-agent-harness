@@ -276,10 +276,43 @@ struct RunShellTests {
         let t = try TempWorkspace()
         let start = ContinuousClock.now
         let (r, _) = await shell(t, "sleep 30 & echo $! > child.pid; echo started; sleep 30", timeout: 1)
-        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(ContinuousClock.now - start < .seconds(1) + Subprocess.gracePeriod)
         #expect(r.content == "timed out after 1 s; the command and everything it started were stopped\nstarted\n")
         let child = try #require(t.read("child.pid").flatMap { pid_t($0.trimmingWhitespace) })
         #expect(kill(child, 0) != 0, "background child \(child) still running")
+    }
+
+    static let background = "sleep 30 & echo $! > child.pid; echo started; sleep 30"
+
+    @Test func cancellingStopsTheWholeProcessGroup() async throws {
+        let t = try TempWorkspace()
+        let tools = ToolRegistry.builtin(workspace: t.workspace, approver: AllowlistApprover(commands: [Self.background]))
+        let call = attempt("run_shell", ["command": .string(Self.background)])
+        let task = Task { await tools.execute(call) }
+        try await Task.sleep(for: .milliseconds(500))
+        task.cancel()
+        let start = ContinuousClock.now
+        let r = await task.value
+        // SIGTERM is enough (the child doesn't inherit a blocked mask), so no
+        // waiting out the grace period for SIGKILL.
+        #expect(ContinuousClock.now - start < Subprocess.gracePeriod)
+        #expect(r.content.hasPrefix("cancelled; the command and everything it started were stopped"))
+        let child = try #require(t.read("child.pid").flatMap { pid_t($0.trimmingWhitespace) })
+        #expect(kill(child, 0) != 0, "background child \(child) still running")
+    }
+
+    /// The polite stop arrives: SIGTERM ends the whole group at once and a
+    /// command can clean up. (Commands used to start with SIGTERM blocked,
+    /// inherited from a dispatch thread: the shell's own trap still ran, since
+    /// installing a trap unblocks it, but its children ignored SIGTERM and
+    /// lived until the SIGKILL after the grace period.)
+    @Test func commandsGetSIGTERMAndCanCleanUp() async throws {
+        let t = try TempWorkspace()
+        let start = ContinuousClock.now
+        let (r, _) = await shell(t, "trap 'echo cleaned up > cleanup.txt; exit 0' TERM; echo started; sleep 30 & wait", timeout: 1)
+        #expect(ContinuousClock.now - start < .seconds(1) + Subprocess.gracePeriod)
+        #expect(r.content.hasPrefix("timed out after 1 s"))
+        #expect(t.read("cleanup.txt") == "cleaned up\n")
     }
 
     @Test func leftoverBackgroundProcessesAreStopped() async throws {

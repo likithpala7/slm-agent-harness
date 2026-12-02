@@ -77,6 +77,30 @@ struct WorkflowTests {
         #expect(t.read("TODO.md") == nil)
     }
 
+    @Test func stoppedWorkflowWritesNothing() async throws {
+        let t = try TempWorkspace()
+        try t.write("guide/setup.md", "# Setup\n")
+        try t.write("guide/deploy.md", "# Deploy\n")
+        let backend = ScriptedBackend("About deploys.", "About setup.")
+        backend.delay = .seconds(30)
+        let r = WorkflowRunner(backend: backend, tools: .builtin(workspace: t.workspace, approver: AllowlistApprover(writes: ["guide/INDEX.md"])))
+        let task = Task { await r.run("docs-index", .init(output: "guide/INDEX.md", folder: "guide")) { _ in } }
+        try await Task.sleep(for: .milliseconds(100))
+        task.cancel()
+        let start = ContinuousClock.now
+        #expect(await task.value == .cancelled)
+        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(t.read("guide/INDEX.md") == nil && backend.seen.count == 1)  // the second file was never asked about
+    }
+
+    @Test func stopAtTheWorkflowsApprovalPromptWritesNothing() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.swift", "// TODO: x\n")
+        let r = WorkflowRunner(backend: ScriptedBackend(), tools: .builtin(workspace: t.workspace, approver: CancelsWhileAsking()))
+        let outcome = await Task { await r.run("todo-report", .init(output: "TODO.md")) { _ in } }.value
+        #expect(outcome == .cancelled && t.read("TODO.md") == nil)
+    }
+
     @Test func unknownWorkflowSaysWhichExist() async throws {
         let t = try TempWorkspace()
         let outcome = await runner(t, ScriptedBackend(), writes: []).run("deploy", .init(output: "x")) { _ in }

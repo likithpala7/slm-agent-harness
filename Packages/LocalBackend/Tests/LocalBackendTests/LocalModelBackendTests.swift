@@ -273,4 +273,34 @@ struct LocalModelBackendTests {
         #expect(next.finish == .tokenLimit && next.usage.generatedTokens == 10)
         #expect(next.usage.reusedPromptTokens == next.usage.promptTokens - 1)
     }
+
+    /// Ctrl-C during a long prefill: it stops between chunks (before any token),
+    /// the cache keeps the chunks done so far, and the next request continues
+    /// from them with the same reply a fresh backend gives.
+    @Test func stoppingDuringPrefillKeepsTheCacheExact() async throws {
+        let backend = try await Models.shared.backend()
+        var t = Transcript()
+        let filler = (1...700).map { "Line \($0): the quick brown fox jumps over the lazy dog." }.joined(separator: "\n")
+        t.append(.user(filler + "\n\nHow many lines were there?"))
+        let promptCount = try backend.promptTokens(for: t).count
+        #expect(promptCount > 3 * 2048)  // several prefill chunks
+
+        var options = GenerationOptions()
+        options.maxTokens = 12
+        let stopped = Task { () -> Int in
+            var pieces = 0
+            for try await event in backend.complete(t, options: options) { if case .text = event { pieces += 1 } }
+            return pieces
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        stopped.cancel()
+        #expect(try await stopped.value == 0)  // stopped before the first token
+        let kept = backend.cachedTokenCount
+        #expect(kept < promptCount - 1)
+
+        let (_, next) = try await collect(backend.complete(t, options: options))
+        #expect(next.usage.reusedPromptTokens == kept)  // picks up exactly where the stop left the cache
+        let (_, fresh) = try await collect(try await Models.shared.backend().complete(t, options: options))
+        #expect(next.raw == fresh.raw)
+    }
 }

@@ -26,6 +26,12 @@ struct AgentOptions: ParsableArguments {
     @Flag(help: "Let the model reason in a <think> block each turn (more tokens; local backend only).")
     var thinking = false
 
+    @Option(help: "Comma-separated tools to offer (default: all of read_file, list_dir, search_files, write_file, run_shell).")
+    var tools: String?
+
+    @Flag(name: .customLong("no-repeat-guard"), help: "Run identical repeated calls anyway (to compare; the guard is on by default).")
+    var noRepeatGuard = false
+
     @Option(help: "How earlier turns appear: official (the chat template's rule) or as-generated (append-only).")
     var history: String = "official"
 
@@ -47,9 +53,17 @@ struct AgentOptions: ParsableArguments {
         if let temp, temp < 0 { throw ValidationError("--temp must be >= 0") }
         if let topP, !(topP > 0 && topP <= 1) { throw ValidationError("--top-p must be in (0, 1]") }
         if let topK, topK < 0 { throw ValidationError("--top-k must be >= 0") }
+        if let tools {
+            let unknown = toolNames(tools).filter { !ToolRegistry.builtinNames.contains($0) }
+            guard unknown.isEmpty else { throw ValidationError("unknown tools: \(unknown.joined(separator: ", "))") }
+        }
         guard HistoryFormat(rawValue: history) != nil else {
             throw ValidationError("--history must be one of: \(HistoryFormat.allCases.map(\.rawValue).joined(separator: ", "))")
         }
+    }
+
+    func toolNames(_ list: String) -> [String] {
+        list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     var generationOptions: GenerationOptions {
@@ -92,12 +106,14 @@ struct AgentOptions: ParsableArguments {
         config.thinking = thinking
         config.history = HistoryFormat(rawValue: history)!
         config.options = generationOptions
+        config.blockRepeatedCalls = !noRepeatGuard
         if let systemFile {
             do { config.systemPrompt = try String(contentsOfFile: systemFile, encoding: .utf8) } catch {
                 throw ValidationError("can't read --system-file \(systemFile)")
             }
         }
-        let loop = AgentLoop(backend: backend, tools: .builtin(workspace: ws, approver: approver), config: config)
+        let registry = ToolRegistry.builtin(workspace: ws, approver: approver, only: tools.map(toolNames))
+        let loop = AgentLoop(backend: backend, tools: registry, config: config)
 
         let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
             .replacingOccurrences(of: ":", with: "")
@@ -109,7 +125,8 @@ struct AgentOptions: ParsableArguments {
     var samplingSummary: String {
         let o = generationOptions
         return "temp \(o.temperature), top-p \(o.topP), top-k \(o.topK), presence \(o.presencePenalty), seed \(seed), "
-            + "history \(history)\(thinking ? ", thinking" : "")"
+            + "history \(history)\(thinking ? ", thinking" : "")\(noRepeatGuard ? ", no repeat guard" : "")"
+            + (tools.map { ", tools \($0)" } ?? "")
             + (systemFile.map { ", system prompt from \($0)" } ?? "")
     }
 }

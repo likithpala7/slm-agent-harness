@@ -4,6 +4,7 @@ import Foundation
 public struct ReadFile: Tool {
     public var limits: ToolLimits
     public var schema: ToolSchema { AgentPrompt.readFile }
+    public var isReadOnly: Bool { true }
 
     public init(limits: ToolLimits = .init()) { self.limits = limits }
 
@@ -49,6 +50,7 @@ public struct ReadFile: Tool {
 public struct ListDir: Tool {
     public var limits: ToolLimits
     public var schema: ToolSchema { AgentPrompt.listDir }
+    public var isReadOnly: Bool { true }
 
     public init(limits: ToolLimits = .init()) { self.limits = limits }
 

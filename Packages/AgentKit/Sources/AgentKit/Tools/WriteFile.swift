@@ -7,6 +7,7 @@ public struct WriteFile: Tool {
     /// write itself is never cut.
     public var maxDiffCharacters = 20_000
     public var schema: ToolSchema { AgentPrompt.writeFile }
+    public var isReadOnly: Bool { false }
 
     public init() {}
 

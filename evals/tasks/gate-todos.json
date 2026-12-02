@@ -1,0 +1,17 @@
+{
+  "id": "gate-todos",
+  "split": "tune",
+  "about": "The M1 gate: find 3 TODOs in 2 Swift files, write them to TODO.md. Needs list, read, read, write.",
+  "files": {
+    "src/app.swift": "import Foundation\n\n// TODO: read the port from the config file instead of hard-coding it\nlet port = 8080\n\nfunc start() {\n    // TODO: handle the error when the port is already in use\n    print(\"listening on \\(port)\")\n}\n",
+    "src/util.swift": "func clamp(_ x: Int, _ lo: Int, _ hi: Int) -> Int {\n    // TODO: assert that lo <= hi\n    return min(max(x, lo), hi)\n}\n",
+    "README.md": "# Tiny server\nA small example project.\n",
+    "docs/notes.txt": "Remember: the docs folder is empty for now.\n"
+  },
+  "messages": ["Find every TODO comment in the Swift files under src and write them to TODO.md in the workspace root as a bullet list, with the file name for each."],
+  "allow_write": ["TODO.md"],
+  "max_steps": 12,
+  "checks": [
+    {"type": "file_contains", "path": "TODO.md", "all": ["port from the config file", "already in use", "lo <= hi", "app.swift", "util.swift"]}
+  ]
+}

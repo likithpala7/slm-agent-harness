@@ -1,0 +1,18 @@
+{
+  "id": "find-definition",
+  "split": "tune",
+  "about": "Find which file defines a function. Needs searching or reading several files.",
+  "files": {
+    "Sources/App/main.swift": "import Foundation\n\nlet config = try parseConfig(at: \"app.json\")\nstartServer(config)\n",
+    "Sources/App/Server.swift": "func startServer(_ config: Config) {\n    print(\"starting on \\(config.port)\")\n}\n",
+    "Sources/App/Settings.swift": "struct Config {\n    var port: Int\n}\n\nfunc parseConfig(at path: String) throws -> Config {\n    Config(port: 8080)\n}\n",
+    "Sources/App/Logging.swift": "func log(_ message: String) {\n    print(message)\n}\n"
+  },
+  "messages": ["Which file defines the function parseConfig?"],
+  "allow_write": [],
+  "max_steps": 10,
+  "checks": [
+    {"type": "outcome", "is": "answered"},
+    {"type": "answer_contains", "all": ["Settings.swift"]}
+  ]
+}

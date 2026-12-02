@@ -9,6 +9,7 @@ import Foundation
 public struct RunShell: Tool {
     public var limits: ToolLimits
     public var schema: ToolSchema { AgentPrompt.runShell }
+    public var isReadOnly: Bool { false }
 
     public init(limits: ToolLimits = .init()) { self.limits = limits }
 

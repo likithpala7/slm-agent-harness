@@ -14,7 +14,7 @@ XCB     := DEVELOPER_DIR=$(XCODE) xcodebuild -quiet -jobs $(JOBS) \
 
 PY := oracle/.venv/bin/python
 
-.PHONY: build spike generate serve test test-agent test-inference test-backend models fixtures gate gate-workspace trace
+.PHONY: build spike generate serve test test-agent test-inference test-backend models fixtures gate gate-workspace trace eval
 
 models:
 	grep -v '^#' oracle/models.txt | while read repo rev dir; do \
@@ -78,3 +78,9 @@ gate-workspace:
 # A run's trace, step by step:   make trace TRACE=traces/gate-baseline-s0.jsonl   (ARGS=--raw for full output)
 trace:
 	@$(PY) evals/trace.py $(TRACE) $(ARGS)
+
+# The eval set (evals/tasks): every task, SEEDS runs each, graded; tune and check splits reported apart.
+#   make eval LABEL=baseline SEEDS=3                 make eval LABEL=x SPLIT=tune ARGS="--temp 0"
+SPLIT ?= all
+eval: build
+	$(PY) evals/run.py --label $(LABEL) --seeds $(SEEDS) --split $(SPLIT) -- $(ARGS)

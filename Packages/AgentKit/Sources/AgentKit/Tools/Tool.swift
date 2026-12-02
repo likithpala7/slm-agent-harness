@@ -23,6 +23,9 @@ public struct PreparedAction: Sendable {
 
 public protocol Tool: Sendable {
     var schema: ToolSchema { get }
+    /// True if calling it never changes anything (the loop's repeat guard
+    /// relies on this: the same read gives the same result until a write).
+    var isReadOnly: Bool { get }
     /// Arguments have already been checked against `schema` by the parser.
     func prepare(_ arguments: JSONValue, in workspace: Workspace) throws(ToolError) -> PreparedAction
 }
@@ -88,14 +91,26 @@ public struct ToolRegistry: Sendable {
         self.approver = approver
     }
 
-    /// The four built-ins with their measured descriptions (`AgentPrompt`).
-    public static func builtin(workspace: Workspace, approver: any Approver, limits: ToolLimits = .init()) -> ToolRegistry {
-        ToolRegistry(
-            tools: [ReadFile(limits: limits), ListDir(limits: limits), WriteFile(), RunShell(limits: limits)],
-            workspace: workspace, approver: approver)
+    /// The built-in tools (`AgentPrompt` has their descriptions), in the order
+    /// the model sees them. `only`: keep just these names (`--tools`); fewer
+    /// tools means a shorter prompt and fewer ways to go wrong.
+    public static func builtin(
+        workspace: Workspace, approver: any Approver, limits: ToolLimits = .init(), only: [String]? = nil
+    ) -> ToolRegistry {
+        let all: [any Tool] = [
+            ReadFile(limits: limits), ListDir(limits: limits), SearchFiles(limits: limits), WriteFile(), RunShell(limits: limits),
+        ]
+        let kept = only.map { names in all.filter { names.contains($0.schema.name) } } ?? all
+        return ToolRegistry(tools: kept, workspace: workspace, approver: approver)
     }
 
+    public static let builtinNames = ["read_file", "list_dir", "search_files", "write_file", "run_shell"]
+
     public var schemas: [ToolSchema] { tools.map(\.schema) }
+
+    public func isReadOnly(_ name: String) -> Bool {
+        tools.first { $0.schema.name == name }?.isReadOnly ?? false
+    }
 
     /// Runs one parsed call: invalid calls become their feedback, actions that
     /// need approval wait for it, everything else runs.

@@ -72,6 +72,21 @@ public enum AgentPrompt {
             "required": ["command"],
         ])
 
-    /// In the order the model sees them.
+    /// In the order the model sees them. These four are the schemas variant C
+    /// measured; `searchFiles` came later and is measured by the eval set.
     public static let builtinTools = [readFile, listDir, writeFile, runShell]
+
+    public static let searchFiles = ToolSchema(
+        name: "search_files",
+        description: "Search the text files in a workspace folder for a word or phrase. "
+            + "Returns each matching line as path:line: text.",
+        parameters: [
+            "type": "object",
+            "properties": [
+                "pattern": ["type": "string", "description": "The text to look for (plain text, not a regex)"],
+                "path": ["type": "string", "description": "Folder or file to search, relative to the workspace. Default: \".\""],
+                "case_sensitive": ["type": "boolean", "description": "Match upper and lower case exactly. Default: false"],
+            ],
+            "required": ["pattern"],
+        ])
 }

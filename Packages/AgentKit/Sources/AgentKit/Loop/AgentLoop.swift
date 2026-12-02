@@ -15,6 +15,12 @@ public struct AgentLoop: Sendable {
         /// Calls beyond this in one turn are not run (they get an error result).
         /// The gate run saw 51 identical calls in one turn from a model stuck repeating.
         public var maxCallsPerTurn = 8
+        /// Don't run an identical call again (same tool, same arguments) when
+        /// its result can't have changed: a read with no write since, or a call
+        /// that was denied or failed. The model is told why instead. The
+        /// paper's "anti-loop hook" idea (arXiv 2607.08938); the 1.7B re-read
+        /// one file 11 times in a row without it.
+        public var blockRepeatedCalls = true
         /// A step whose calls are all invalid gets their error messages as tool
         /// results: that's the re-prompt (repair ladder rung 5). If the next
         /// step's calls are all invalid again, the run stops.
@@ -82,6 +88,8 @@ public struct AgentLoop: Sendable {
         }
 
         var invalidStreak = 0
+        // Calls already made in this run, by tool name + arguments, and how they went.
+        var previous: [String: ToolResult.Status] = [:]
         for step in 1...config.maxSteps {
             if Task.isCancelled { return finish(.cancelled) }
             stats.steps = step
@@ -138,6 +146,15 @@ public struct AgentLoop: Sendable {
                     results.append(skipped.content)
                     continue
                 }
+                if config.blockRepeatedCalls, let c = call.call, let before = previous[Self.key(c)],
+                    let reason = Self.repeatReason(c, before: before, readOnly: tools.isReadOnly(c.name))
+                {
+                    stats.repeatsBlocked += 1
+                    let blocked = ToolResult(status: .error, content: reason)
+                    onEvent(.toolFinished(step: step, tool: c.name, result: blocked))
+                    results.append(blocked.content)
+                    continue
+                }
                 if call.error != nil {
                     stats.invalid += 1
                 } else if call.repairs.isEmpty {
@@ -147,6 +164,15 @@ public struct AgentLoop: Sendable {
                 }
                 let result = await stepTools.execute(call)
                 if result.status == .denied { stats.denied += 1 }
+                if let c = call.call {
+                    // Anything that may have changed files makes earlier reads and
+                    // failures stale ("does not exist" may no longer be true).
+                    // Only denials stand.
+                    if !tools.isReadOnly(c.name) && result.status == .ok {
+                        previous = previous.filter { $0.value == .denied }
+                    }
+                    previous[Self.key(c)] = result.status
+                }
                 onEvent(.toolFinished(step: step, tool: call.call?.name ?? "(invalid call)", result: result))
                 results.append(result.content)
                 if Task.isCancelled { break }
@@ -174,6 +200,23 @@ public struct AgentLoop: Sendable {
         // "Let me know if…" closes many real answers; it isn't an action.
         let withoutSignOff = t.replacing(/(?i)let me know[^.!]*[.!]?/, with: "")
         return withoutSignOff.firstMatch(of: /(?i)\b(let me|i'll|i will|i am going to|i'm going to|now i will|next,? i will)\b/) != nil
+    }
+
+    static func key(_ c: ToolCall) -> String { c.name + " " + c.arguments.jsonText }
+
+    /// Why an identical call isn't run again, or nil if it should run.
+    static func repeatReason(_ c: ToolCall, before: ToolResult.Status, readOnly: Bool) -> String? {
+        switch before {
+        case .ok where readOnly:
+            return "Not run again: you already called \(c.name) with exactly these arguments and nothing has changed since. "
+                + "Its result is above. Use it to answer the user, or take a different step."
+        case .denied:
+            return "Not run: the user already denied this exact action. Don't ask again. Answer the user, or try something different."
+        case .error:
+            return "Not run: this exact call already failed (the error is above). Change the arguments or take a different step."
+        default:
+            return nil  // a successful write or command may be repeated on purpose
+        }
     }
 
     static func sha256(_ s: String) -> String {

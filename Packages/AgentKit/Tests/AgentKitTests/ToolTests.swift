@@ -302,9 +302,60 @@ struct RegistryTests {
         #expect(r.status == .error && r.content == bad.error!.feedback)
     }
 
-    @Test func registrySchemasAreTheMeasuredOnes() throws {
+    @Test func registryOffersTheBuiltinsInOrder() throws {
         let t = try TempWorkspace()
-        #expect(ToolRegistry.builtin(workspace: t.workspace, approver: DenyAll()).schemas == AgentPrompt.builtinTools)
+        let all = ToolRegistry.builtin(workspace: t.workspace, approver: DenyAll())
+        #expect(all.schemas.map(\.name) == ToolRegistry.builtinNames)
+        #expect(all.schemas.filter { $0.name != "search_files" } == AgentPrompt.builtinTools)  // the measured four
+        let some = ToolRegistry.builtin(workspace: t.workspace, approver: DenyAll(), only: ["read_file", "write_file"])
+        #expect(some.schemas.map(\.name) == ["read_file", "write_file"])
+        #expect(all.isReadOnly("search_files") && !all.isReadOnly("write_file"))
+    }
+}
+
+struct SearchFilesTests {
+    func search(_ t: TempWorkspace, _ args: JSONValue, limits: ToolLimits = .init()) async -> ToolResult {
+        await ToolRegistry.builtin(workspace: t.workspace, approver: DenyAll(), limits: limits).execute(attempt("search_files", args))
+    }
+
+    @Test func findsMatchingLinesWithoutAsking() async throws {
+        let t = try TempWorkspace()
+        try t.write("src/app.swift", "import Foundation\n// TODO: port from config\nlet port = 8080\n")
+        try t.write("src/util.swift", "func clamp() {\n    // todo: assert lo <= hi\n}\n")
+        try t.write("README.md", "No tasks here.\n")
+        let r = await search(t, ["pattern": "TODO"])
+        #expect(r == ToolResult(status: .ok, content: "src/app.swift:2: // TODO: port from config\nsrc/util.swift:2: // todo: assert lo <= hi"))
+        let exact = await search(t, ["pattern": "TODO", "case_sensitive": true])
+        #expect(exact.content == "src/app.swift:2: // TODO: port from config")
+        let inFile = await search(t, ["pattern": "port", "path": "src/app.swift"])
+        // "import" contains "port" too: plain substring search, as documented.
+        #expect(inFile.content == "src/app.swift:1: import Foundation\nsrc/app.swift:2: // TODO: port from config\nsrc/app.swift:3: let port = 8080")
+    }
+
+    @Test func saysSoWhenNothingMatches() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "hello\n")
+        #expect(await search(t, ["pattern": "xyz"]).content == "No matches for \"xyz\" in . (1 text file searched).")
+    }
+
+    @Test func skipsHiddenBinarySymlinkedAndOutside() async throws {
+        let t = try TempWorkspace()
+        try t.write(".git/config", "needle\n")
+        try t.write("visible.txt", "needle\n")
+        try Data([0x6E, 0x65, 0x65, 0x64, 0x6C, 0x65, 0x00]).write(to: t.url.appending(path: "blob.bin"))
+        try t.symlink("link.txt", to: "/etc/hosts")
+        try t.symlink("linkdir", to: "/etc")
+        #expect(await search(t, ["pattern": "needle"]).content == "visible.txt:1: needle")
+        #expect(await search(t, ["pattern": "localhost"]).content.hasPrefix("No matches"))
+        #expect(await search(t, ["pattern": "x", "path": "../"]).status == .error)
+    }
+
+    @Test func capsTheNumberOfMatches() async throws {
+        let t = try TempWorkspace()
+        try t.write("many.txt", String(repeating: "match\n", count: 150))
+        let r = await search(t, ["pattern": "match"])
+        #expect(r.content.split(separator: "\n").count == 101)
+        #expect(r.content.hasSuffix("[... 50 more matches; search a narrower folder or phrase]"))
     }
 }
 

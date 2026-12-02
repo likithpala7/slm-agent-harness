@@ -64,6 +64,8 @@ public struct RunStats: Sendable, Equatable, Codable {
     public var invalid = 0
     public var denied = 0
     public var nudges = 0
+    /// Identical calls the repeat guard didn't run.
+    public var repeatsBlocked = 0
     public var promptTokens = 0
     public var reusedPromptTokens = 0
     public var generatedTokens = 0

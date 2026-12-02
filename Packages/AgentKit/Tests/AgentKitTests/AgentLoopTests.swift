@@ -62,7 +62,7 @@ struct AgentLoopTests {
         let (r, events) = await run(ScriptedBackend("2 + 2 = 4."), in: t)
         #expect(r.outcome == .answered("2 + 2 = 4.") && r.stats.steps == 1)
         guard case .runStarted(_, _, _, let tools) = events.first else { Issue.record("no runStarted"); return }
-        #expect(tools == ["read_file", "list_dir", "write_file", "run_shell"])
+        #expect(tools == ["read_file", "list_dir", "search_files", "write_file", "run_shell"])
         guard case .runFinished = events.last else { Issue.record("no runFinished"); return }
     }
 
@@ -111,6 +111,66 @@ struct AgentLoopTests {
         #expect(loop.newTranscript().system == "You work in \(t.workspace.root). Be brief.")
         #expect(AgentLoop(backend: ScriptedBackend(), tools: .builtin(workspace: t.workspace, approver: DenyAll()))
             .newTranscript().system == AgentPrompt.system(workspace: t.workspace.root))
+    }
+
+    // MARK: - Repeat guard
+
+    func results(_ backend: ScriptedBackend, step: Int) -> [String] {
+        guard case .toolResults(let r) = backend.seen[step].messages.last else { return [] }
+        return r
+    }
+
+    @Test func repeatedReadIsNotRunAgain() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "A")
+        let read = call("read_file", "{\"path\": \"a.txt\"}")
+        let backend = ScriptedBackend(read, read, "It says A.")
+        let (r, _) = await run(backend, in: t)
+        #expect(r.outcome == .answered("It says A.") && r.stats.repeatsBlocked == 1)
+        #expect(results(backend, step: 1) == ["A"])
+        #expect(results(backend, step: 2).first?.hasPrefix("Not run again: you already called read_file") == true)
+        // Different arguments are a different call.
+        let other = ScriptedBackend(read, call("read_file", "{\"path\": \"b.txt\"}"), "Done.")
+        #expect(await run(other, in: t).0.stats.repeatsBlocked == 0)
+    }
+
+    @Test func duplicatesInOneTurnRunOnce() async throws {
+        let t = try TempWorkspace()
+        let backend = ScriptedBackend(String(repeating: call("list_dir", "{}") + "\n", count: 3), "Done.")
+        let (r, _) = await run(backend, in: t)
+        #expect(r.stats.repeatsBlocked == 2)
+    }
+
+    @Test func aWriteMakesEarlierReadsAndFailuresStale() async throws {
+        let t = try TempWorkspace()
+        let read = call("read_file", "{\"path\": \"new.txt\"}")
+        let write = call("write_file", "{\"path\": \"new.txt\", \"content\": \"hi\"}")
+        // read (fails: missing), write, read again: the second read must run.
+        let backend = ScriptedBackend(read, write, read, "Done.")
+        let (r, _) = await run(backend, in: t, approver: AllowlistApprover(writes: ["new.txt"]))
+        #expect(r.stats.repeatsBlocked == 0)
+        #expect(results(backend, step: 3) == ["hi"])
+    }
+
+    @Test func deniedActionIsNotAskedAgain() async throws {
+        let t = try TempWorkspace()
+        let shell = call("run_shell", "{\"command\": \"rm -rf build\"}")
+        let approver = RecordingApprover(false)
+        let backend = ScriptedBackend(shell, shell, "OK.")
+        let (r, _) = await run(backend, in: t, approver: approver)
+        #expect(await approver.requests.count == 1)
+        #expect(r.stats.repeatsBlocked == 1 && r.stats.denied == 1)
+        #expect(results(backend, step: 2).first?.hasPrefix("Not run: the user already denied") == true)
+    }
+
+    @Test func repeatGuardCanBeTurnedOff() async throws {
+        let t = try TempWorkspace()
+        try t.write("a.txt", "A")
+        var config = AgentLoop.Config()
+        config.blockRepeatedCalls = false
+        let read = call("read_file", "{\"path\": \"a.txt\"}")
+        let (r, _) = await run(ScriptedBackend(read, read, "A."), in: t, config: config)
+        #expect(r.stats.repeatsBlocked == 0)
     }
 
     @Test func invalidCallGetsOneRepromptThenTheRunStops() async throws {

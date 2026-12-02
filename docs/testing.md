@@ -111,6 +111,11 @@ About 10–30 s per seed with the 1.7B. Notes on reading the numbers:
   runs in `experiments/` exactly. Patterns should match; exact runs won't.
 - One task is an anecdote. M1.5's 20-task eval is where pass rates become meaningful.
 
+### The eval set (several tasks)
+`make eval LABEL=mine SEEDS=3` runs every task in `evals/tasks/` (each one a JSON file: workspace files, the messages
+to type, allowed writes, checks) through `harness chat` and reports passes per task, separately for the **tune** and
+**check** splits. Add `ARGS="..."` for harness flags, `SPLIT=tune` for one split. See `docs/learn/11-evals-guard-search.md`.
+
 ## 5. Reading what happened
 ```
 make trace TRACE=traces/gate-baseline-s0.jsonl              # step by step

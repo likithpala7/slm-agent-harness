@@ -1,0 +1,17 @@
+{
+  "id": "count-files",
+  "split": "check",
+  "about": "Count files of one kind in a folder.",
+  "files": {
+    "src/a.swift": "// a\n", "src/b.swift": "// b\n", "src/c.swift": "// c\n", "src/d.swift": "// d\n",
+    "src/notes.md": "# notes\n", "src/data.json": "{}\n", "README.md": "# Project\n"
+  },
+  "messages": ["How many .swift files are in the src folder?"],
+  "allow_write": [],
+  "max_steps": 6,
+  "checks": [
+    {"type": "outcome", "is": "answered"},
+    {"type": "answer_contains", "any": ["4", "four"]},
+    {"type": "answer_not_contains", "any": ["5 ", "five", "6 ", "six"]}
+  ]
+}

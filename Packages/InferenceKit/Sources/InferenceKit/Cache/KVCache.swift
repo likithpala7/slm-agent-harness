@@ -80,6 +80,31 @@ public final class KVCache {
         offset -= removed
         return removed
     }
+
+    /// Reallocates storage to `offset` rounded up to whole blocks, releasing the
+    /// rest. `trim` never frees anything, so after the context budget removes
+    /// old messages, the cache would keep its high-water-mark size; this gives
+    /// the memory back. The kept positions are copied unchanged, so results
+    /// don't change. (Call `Memory.clearCache()` afterwards to return the freed
+    /// buffers to the system.)
+    public func shrinkToFit() {
+        guard let k = keys, let v = values else { return }
+        let needed = (offset + Self.step - 1) / Self.step * Self.step
+        guard needed < k.dim(2) else { return }
+        guard needed > 0 else {
+            keys = nil
+            values = nil
+            return
+        }
+        func copy(_ a: MLXArray) -> MLXArray {
+            let fresh = MLXArray.zeros([a.dim(0), a.dim(1), needed, a.dim(3)], dtype: a.dtype)
+            fresh[.ellipsis, ..<offset, 0...] = a[.ellipsis, ..<offset, 0...]
+            return fresh
+        }
+        keys = copy(k)
+        values = copy(v)
+        eval(keys!, values!)
+    }
 }
 
 extension Array where Element == KVCache {
@@ -95,4 +120,9 @@ extension Array where Element == KVCache {
 
     @discardableResult
     public func trim(_ n: Int) -> Int { map { $0.trim(n) }.first ?? 0 }
+
+    public func shrinkToFit() { forEach { $0.shrinkToFit() } }
+
+    /// Positions allocated (equal across layers).
+    public var capacity: Int { first?.capacity ?? 0 }
 }

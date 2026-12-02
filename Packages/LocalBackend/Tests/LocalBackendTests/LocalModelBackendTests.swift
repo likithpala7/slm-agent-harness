@@ -203,6 +203,22 @@ struct LocalModelBackendTests {
         #expect(!(backend.replyTokens(for: forced.raw) ?? []).contains(id))
     }
 
+    /// After the conversation shrinks (context budget, or a new conversation),
+    /// the KV cache's storage shrinks with it instead of staying at its peak.
+    @Test func cacheMemoryComesBackAfterTheConversationShrinks() async throws {
+        let backend = try await Models.shared.backend()
+        var options = GenerationOptions()
+        options.maxTokens = 8
+        var long = agentTranscript()
+        long.append(.toolResults([String(repeating: "lorem ipsum dolor sit amet ", count: 400)]))  // ~2,400 tokens
+        _ = try await collect(backend.complete(long, options: options))
+        let peak = backend.cacheCapacity
+        #expect(peak >= 2048)  // 2,816 measured
+        _ = try await collect(backend.complete(agentTranscript(), options: options))
+        #expect(backend.cacheCapacity <= 1024)
+        #expect(backend.cacheCapacity >= backend.cachedTokenCount)
+    }
+
     @Test func stoppingEarlyLeavesTheBackendUsable() async throws {
         let backend = try await Models.shared.backend()
         var options = GenerationOptions()

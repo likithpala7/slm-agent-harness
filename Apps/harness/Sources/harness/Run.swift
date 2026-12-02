@@ -174,6 +174,11 @@ final class Printer: @unchecked Sendable {
         case .toolFinished(_, _, let r):
             let first = r.content.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
             line("← \(r.status.rawValue): \(first.prefix(100))" + dim(r.content.count > first.count ? "  … \(r.content.count) chars" : ""))
+        case .contextCompacted(_, let r):
+            var what: [String] = []
+            if r.elidedResults > 0 { what.append("shortened \(r.elidedResults) old tool result\(r.elidedResults == 1 ? "" : "s")") }
+            if r.removedSteps > 0 { what.append("removed \(r.removedSteps) old step\(r.removedSteps == 1 ? "" : "s")") }
+            line(dim("⇣ context budget: " + what.joined(separator: ", ") + " (about \(r.tokensBefore) → \(r.tokensAfter) tokens)"))
         case .loopMessage(_, let kind, _):
             switch kind {
             case "nudge": line("↻ nudge: asked the model to act instead of announcing")
@@ -186,6 +191,7 @@ final class Printer: @unchecked Sendable {
             if s.calls > 0 { parts.append("\(s.calls) call\(s.calls == 1 ? "" : "s")") }
             if s.repaired + s.invalid + s.denied > 0 { parts.append("repaired \(s.repaired), invalid \(s.invalid), denied \(s.denied)") }
             if s.answerOnlyTurns > 0 { parts.append("answer-only turn") }
+            if s.compactions > 0 { parts.append("context compacted \(s.compactions)×") }
             if s.writesHeld > 0 { parts.append("\(s.writesHeld) write\(s.writesHeld == 1 ? "" : "s") held until reads were seen") }
             if s.repeatsBlocked > 0 { parts.append("\(s.repeatsBlocked) repeated call\(s.repeatsBlocked == 1 ? "" : "s") not run") }
             parts.append("\(s.generatedTokens) tokens out, \(reuse)% of prompt reused")
@@ -210,6 +216,7 @@ final class Printer: @unchecked Sendable {
         case .outOfTokens: "stopped: the turn hit --max-tokens without a tool call or an answer"
         case .cancelled: "cancelled"
         case .backendError(let e): "backend error: \(e)"
+        case .contextFull(let tokens): "stopped: the conversation doesn't fit the context budget (about \(tokens) tokens even after compacting; /reset, or a larger --context-budget)"
         }
     }
 }

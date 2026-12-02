@@ -1,6 +1,7 @@
 import AgentKit
 import Foundation
 import InferenceKit
+import MLX
 
 /// The in-process backend: our own Qwen3 (InferenceKit), with the KV cache
 /// kept between calls.
@@ -78,6 +79,9 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
         try queue.sync { try encode(transcript, generationPrompt: generationPrompt) }
     }
 
+    /// Positions allocated in the cache now (memory follows this, not the tokens used).
+    public var cacheCapacity: Int { queue.sync { cache.capacity } }
+
     /// Tokens whose keys and values are in the cache now.
     public var cachedTokenCount: Int { queue.sync { cachedTokens.count } }
 
@@ -94,6 +98,12 @@ public final class LocalModelBackend: ModelBackend, @unchecked Sendable {
         var reuse = zip(cachedTokens, prompt).prefix { $0 == $1 }.count
         reuse = min(reuse, prompt.count - 1)
         cache.trim(cache.offset - reuse)
+        // A big trim (the context budget removed old messages, or a new
+        // conversation): give the memory back instead of keeping the old size.
+        if cache.capacity - reuse >= 4 * KVCache.step {
+            cache.shrinkToFit()
+            Memory.clearCache()
+        }
 
         var p = GenerateParameters()
         p.maxTokens = options.maxTokens

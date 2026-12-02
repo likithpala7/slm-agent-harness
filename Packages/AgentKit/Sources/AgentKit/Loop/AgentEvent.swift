@@ -14,6 +14,8 @@ public enum AgentEvent: Sendable, Equatable, Codable {
     case approvalRequested(step: Int, request: ApprovalRequest)
     case approvalDecided(step: Int, approved: Bool, by: String)
     case toolFinished(step: Int, tool: String, result: ToolResult)
+    /// Old tool results were shortened or removed to fit the context budget.
+    case contextCompacted(step: Int, report: ContextBudget.Report)
     /// The loop added a message of its own (`kind`: "nudge"), counted like a repair.
     case loopMessage(step: Int, kind: String, text: String)
     case runFinished(outcome: Outcome, stats: RunStats)
@@ -54,6 +56,9 @@ public enum Outcome: Sendable, Equatable, Codable {
     case outOfTokens
     case cancelled
     case backendError(String)
+    /// The conversation doesn't fit the context budget even after compaction
+    /// (e.g. one huge message). `tokens`: the estimated size after compacting.
+    case contextFull(tokens: Int)
 }
 
 public struct RunStats: Sendable, Equatable, Codable {
@@ -71,6 +76,8 @@ public struct RunStats: Sendable, Equatable, Codable {
     public var writesHeld = 0
     /// Turns run with tool calls made impossible, after the run got stuck.
     public var answerOnlyTurns = 0
+    /// Times the context budget compacted the conversation.
+    public var compactions = 0
     public var promptTokens = 0
     public var reusedPromptTokens = 0
     public var generatedTokens = 0

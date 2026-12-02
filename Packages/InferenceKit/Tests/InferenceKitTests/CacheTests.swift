@@ -108,6 +108,25 @@ struct CachedForwardTests {
         }
     }
 
+    /// After a big trim, shrinking releases storage and keeps what's left exactly.
+    @Test func shrinkToFitReleasesStorageAndKeepsContents() throws {
+        let m = try Qwen3Model.load(from: Repo.modelDir("Qwen3-0.6B-4bit"))
+        let long = try Golden.load("Qwen3-0.6B-4bit").prompts.first { $0.name == "long" }!
+        let cache = [KVCache].make(for: m.config)
+        _ = m(ids(long.ids[...]), cache: cache)
+        #expect(cache.capacity == 1024)
+        cache.trim(long.ids.count - 200)
+        let kept = cache[3].stored.map { $0[.ellipsis, ..<200, 0...] }
+        cache.shrinkToFit()
+        #expect(cache.capacity == 256 && cache.offset == 200)
+        #expect(cache.byteCount == m.config.kvBytesPerToken * 256)
+        let after = cache[3].stored.map { $0[.ellipsis, ..<200, 0...] }
+        for (a, b) in zip(kept, after) { #expect(abs(a.asType(.float32) - b.asType(.float32)).max().item(Float.self) == 0) }
+        // And it still works: the next token goes on as before.
+        let next = m(ids(long.ids[200...200]), cache: cache)
+        #expect(next.dim(1) == 1 && cache.offset == 201)
+    }
+
     /// Memory use is exactly what the config predicts per allocated position.
     @Test func cacheBytesMatchConfig() throws {
         let m = try Qwen3Model.load(from: Repo.modelDir("Qwen3-0.6B-4bit"))

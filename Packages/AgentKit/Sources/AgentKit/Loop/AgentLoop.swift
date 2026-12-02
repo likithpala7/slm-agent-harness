@@ -26,6 +26,9 @@ public struct AgentLoop: Sendable {
         /// combined.txt that way. Run the reads, hold the write, and tell the
         /// model to write again now that the results are visible.
         public var holdWritesAfterReads = true
+        /// Prompt plus reply, in tokens; nil means no limit. 8K keeps the KV cache
+        /// under about 1 GB on the 1.7B (1.2 GB on the 4B). See `ContextBudget`.
+        public var contextBudget: Int? = 8192
         /// A step whose calls are all invalid gets their error messages as tool
         /// results: that's the re-prompt (repair ladder rung 5). If the next
         /// step's calls are all invalid again, the run stops.
@@ -51,6 +54,7 @@ public struct AgentLoop: Sendable {
     public let backend: any ModelBackend
     public let tools: ToolRegistry
     public let config: Config
+    let meter = ContextMeter()
 
     public init(backend: any ModelBackend, tools: ToolRegistry, config: Config = .init()) {
         self.backend = backend
@@ -113,7 +117,24 @@ public struct AgentLoop: Sendable {
             if step > config.maxSteps && !answerOnly { return finish(.stepLimit) }
             if Task.isCancelled { return finish(.cancelled) }
             stats.steps = step
-            onEvent(.stepStarted(step: step, promptSHA256: Self.sha256(Qwen3Renderer.render(transcript).text)))
+
+            // 0. Keep the prompt within the context budget.
+            if let maxTokens = config.contextBudget {
+                switch ContextBudget(maxTokens: maxTokens).fit(transcript, reply: config.options.maxTokens, estimator: meter.current) {
+                case .fits: break
+                case .compacted(let compacted, let report):
+                    transcript = compacted
+                    stats.compactions += 1
+                    // Removed results may be needed again: reading them again is
+                    // what the stubs ask for, so the repeat guard must allow it.
+                    previous = previous.filter { $0.value != .ok }
+                    onEvent(.contextCompacted(step: step, report: report))
+                case .tooLarge(let tokens):
+                    return finish(.contextFull(tokens: tokens))
+                }
+            }
+            let promptText = Qwen3Renderer.render(transcript).text
+            onEvent(.stepStarted(step: step, promptSHA256: Self.sha256(promptText)))
 
             // 1. The model's turn.
             var options = config.options
@@ -131,6 +152,7 @@ public struct AgentLoop: Sendable {
             }
             guard let completion, completion.finish != .cancelled, !Task.isCancelled else { return finish(.cancelled) }
             onEvent(.modelFinished(step: step, completion: completion))
+            meter.calibrate(characters: promptText.count, tokens: completion.usage.promptTokens)
             stats.promptTokens += completion.usage.promptTokens
             stats.reusedPromptTokens += completion.usage.reusedPromptTokens
             stats.generatedTokens += completion.usage.generatedTokens

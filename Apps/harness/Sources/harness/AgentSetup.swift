@@ -29,6 +29,9 @@ struct AgentOptions: ParsableArguments {
     @Option(help: "Comma-separated tools to offer (default: all of read_file, list_dir, search_files, edit_file, write_file, run_shell).")
     var tools: String?
 
+    @Option(name: .customLong("context-budget"), help: "Prompt plus reply, in tokens; old tool results are compacted to stay under it. 0 is no limit.")
+    var contextBudget = 8192
+
     @Flag(name: .customLong("no-hold-writes"), help: "Run a write even when the same turn read first (to compare).")
     var noHoldWrites = false
 
@@ -56,6 +59,9 @@ struct AgentOptions: ParsableArguments {
 
     func validate() throws {
         guard maxSteps > 0, maxTokens > 0 else { throw ValidationError("--max-steps and --max-tokens must be > 0") }
+        guard contextBudget == 0 || contextBudget > maxTokens + 500 else {
+            throw ValidationError("--context-budget must leave room for the prompt: more than --max-tokens + 500, or 0 for no limit")
+        }
         if let temp, temp < 0 { throw ValidationError("--temp must be >= 0") }
         if let topP, !(topP > 0 && topP <= 1) { throw ValidationError("--top-p must be in (0, 1]") }
         if let topK, topK < 0 { throw ValidationError("--top-k must be >= 0") }
@@ -115,6 +121,7 @@ struct AgentOptions: ParsableArguments {
         config.blockRepeatedCalls = !noRepeatGuard
         config.answerOnlyWhenStuck = !noAnswerOnly
         config.holdWritesAfterReads = !noHoldWrites
+        config.contextBudget = contextBudget > 0 ? contextBudget : nil
         if let systemFile {
             do { config.systemPrompt = try String(contentsOfFile: systemFile, encoding: .utf8) } catch {
                 throw ValidationError("can't read --system-file \(systemFile)")
@@ -134,7 +141,7 @@ struct AgentOptions: ParsableArguments {
         let o = generationOptions
         return "temp \(o.temperature), top-p \(o.topP), top-k \(o.topK), presence \(o.presencePenalty), seed \(seed), "
             + "history \(history)\(thinking ? ", thinking" : "")\(noRepeatGuard ? ", no repeat guard" : "")\(noAnswerOnly ? ", no answer-only" : "")\(noHoldWrites ? ", no hold-writes" : "")"
-            + (tools.map { ", tools \($0)" } ?? "")
+            + (tools.map { ", tools \($0)" } ?? "") + (contextBudget > 0 ? ", context budget \(contextBudget)" : ", no context budget")
             + (systemFile.map { ", system prompt from \($0)" } ?? "")
     }
 }

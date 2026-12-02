@@ -11,9 +11,13 @@ let package = Package(
     dependencies: [
         .package(path: "../AgentKit"),
         .package(path: "../InferenceKit"),
+        // Same exact version as InferenceKit's; LocalBackend calls MLX's memory API directly.
+        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.0"),
     ],
     targets: [
-        .target(name: "LocalBackend", dependencies: ["AgentKit", "InferenceKit"]),
+        .target(
+            name: "LocalBackend",
+            dependencies: ["AgentKit", "InferenceKit", .product(name: "MLX", package: "mlx-swift")]),
         .testTarget(name: "LocalBackendTests", dependencies: ["LocalBackend"]),
     ]
 )

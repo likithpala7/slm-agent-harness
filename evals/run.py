@@ -126,7 +126,7 @@ def run_one(task, seed, label, harness_args):
            "--max-steps", str(task.get("max_steps", 12))]
     for path in task.get("allow_write", []):
         cmd += ["--allow-write", path]
-    cmd += harness_args
+    cmd += task.get("args", []) + harness_args
     stdin = "".join(m + "\n" for m in task["messages"]) + "/quit\n"
     try:
         subprocess.run(cmd, input=stdin, text=True, capture_output=True, timeout=900, cwd=ROOT)
